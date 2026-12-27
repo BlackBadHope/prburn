@@ -1,14 +1,71 @@
 /**
  * Pure stateless validation + SVG badge rendering core for Cloudflare Pages Functions.
- * Zero network fetches (zero SSRF), strict regex, numeric bounds, <= 16 KB hard cap.
+ * Self-contained (zero imports from pages_build_output_dir `public/`), zero network fetches
+ * (zero SSRF), strict regex + decimal bounds, <= 16 KB hard cap.
  */
 
-import { escapeXml, formatUsdCompact } from '../public/guardrails.js';
-
 export const STRICT_REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+export const STRICT_DECIMAL_RE = /^\d{1,8}(?:\.\d{1,4})?$/;
 export const MAX_URL_LENGTH = 2048;
 export const MAX_SVG_BYTES = 16 * 1024;
 export const MAX_BURN_USD = 10_000_000;
+export const CANONICAL_PUBLIC_ORIGIN = 'https://prburn.pages.dev';
+
+const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+
+export function escapeXml(value) {
+  return String(value ?? '')
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function formatUsdCompact(amount) {
+  const n = Math.max(0, Math.round(Number(amount) || 0));
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 10_000) return `$${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(2).replace(/\.?0+$/, '')}k`;
+  return `$${n}`;
+}
+
+export function truncateBadgeRepo(repo, maxChars = 36) {
+  const s = String(repo || 'owner/repo');
+  if (s.length <= maxChars) return s;
+  return `${s.slice(0, maxChars - 1)}…`;
+}
+
+/**
+ * Resolves a safe canonical public origin without trusting arbitrary proxy Host headers.
+ */
+export function resolveCanonicalOrigin(requestUrl, env = {}) {
+  const configured = typeof env?.PUBLIC_ORIGIN === 'string' ? env.PUBLIC_ORIGIN.trim() : '';
+  if (configured) {
+    try {
+      const u = new URL(configured);
+      if (u.protocol === 'https:' && /^[a-z0-9.-]+$/i.test(u.hostname)) {
+        return u.origin;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  try {
+    const u = new URL(requestUrl);
+    const host = u.hostname.toLowerCase();
+    const isAllowed =
+      (u.protocol === 'https:' && (host === 'prburn.pages.dev' || host.endsWith('.prburn.pages.dev'))) ||
+      ((u.protocol === 'http:' || u.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1'));
+    if (isAllowed) return u.origin;
+  } catch {
+    // fall through
+  }
+
+  return CANONICAL_PUBLIC_ORIGIN;
+}
 
 export function jsonError(status, code, message) {
   return new Response(
@@ -20,6 +77,7 @@ export function jsonError(status, code, message) {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY',
       },
     }
   );
@@ -37,8 +95,8 @@ export function validateBadgeQuery(requestUrl) {
     return { ok: false, status: 400, code: 'INVALID_URL', message: 'Malformed request URL.' };
   }
 
-  const rawRepo = (parsed.searchParams.get('repo') || '').trim();
-  if (!rawRepo || !STRICT_REPO_RE.test(rawRepo) || rawRepo.includes('..')) {
+  const rawRepo = parsed.searchParams.get('repo') || '';
+  if (!rawRepo || rawRepo !== rawRepo.trim() || !STRICT_REPO_RE.test(rawRepo) || rawRepo.includes('..')) {
     return {
       ok: false,
       status: 400,
@@ -53,22 +111,30 @@ export function validateBadgeQuery(requestUrl) {
   }
 
   const rawSlop = parsed.searchParams.get('slop');
-  if (rawSlop === null || rawSlop.trim() === '') {
-    return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" (0..100) is required.' };
+  if (rawSlop === null || !STRICT_DECIMAL_RE.test(rawSlop)) {
+    return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" must be a decimal number between 0 and 100.' };
   }
   const slop = Number(rawSlop);
   if (!Number.isFinite(slop) || slop < 0 || slop > 100) {
-    return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" must be a finite number between 0 and 100.' };
+    return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" must be between 0 and 100.' };
   }
 
   const rawBurn = parsed.searchParams.get('burn') ?? '0';
+  if (!STRICT_DECIMAL_RE.test(rawBurn)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_BURN',
+      message: `Query parameter "burn" must be a non-negative decimal number up to ${MAX_BURN_USD}.`,
+    };
+  }
   const burn = Number(rawBurn);
   if (!Number.isFinite(burn) || burn < 0 || burn > MAX_BURN_USD) {
     return {
       ok: false,
       status: 400,
       code: 'INVALID_BURN',
-      message: `Query parameter "burn" must be a finite number between 0 and ${MAX_BURN_USD}.`,
+      message: `Query parameter "burn" must be between 0 and ${MAX_BURN_USD}.`,
     };
   }
 
@@ -103,16 +169,18 @@ export function validateBadgeQuery(requestUrl) {
 }
 
 export function renderStatelessBadgeSvg({ repo, slop, burn, grade, color }) {
-  const leftLabel = `PRBurn · ${repo}`;
+  const displayRepo = truncateBadgeRepo(repo, 36);
+  const leftLabel = `PRBurn · ${displayRepo}`;
+  const fullLeftLabel = `PRBurn · ${repo}`;
   const rightLabel = `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo`;
 
-  const leftWidth = Math.max(108, Math.min(320, Math.round(leftLabel.length * 6.7 + 20)));
-  const rightWidth = Math.max(150, Math.min(260, Math.round(rightLabel.length * 6.6 + 20)));
+  const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
+  const rightWidth = Math.max(154, Math.round(rightLabel.length * 6.8 + 22));
   const totalWidth = leftWidth + rightWidth;
 
   const escLeft = escapeXml(leftLabel);
   const escRight = escapeXml(rightLabel);
-  const escTitle = escapeXml(`${leftLabel}: ${rightLabel}`);
+  const escTitle = escapeXml(`${fullLeftLabel}: ${rightLabel}`);
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="24" role="img" aria-label="${escTitle}">
   <title>${escTitle}</title>
@@ -145,6 +213,7 @@ export function buildSvgResponse(svg) {
       'Content-Security-Policy': "default-src 'none'; style-src 'none'; sandbox",
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
+      'X-Frame-Options': 'DENY',
     },
   });
 }

@@ -18,6 +18,7 @@ import {
   generateMarkdownReport,
   generatePreCommitScript,
   generateSvgBadge,
+  sanitizeRepoLabel,
 } from './guardrails.js';
 
 const state = {
@@ -31,6 +32,7 @@ const state = {
   activeTab: 'yaml',
   badgeBlobUrl: null,
   inMemoryPat: '',
+  offlineFullPayload: null,
   scanAbort: null,
 };
 
@@ -127,12 +129,19 @@ function renderAggregateTelemetry() {
   const totalAbandoned = set.reduce((acc, r) => acc + (r.sample?.closed_unmerged_in_sample || 0), 0);
   const totalThrash = set.reduce((acc, r) => acc + (r.forensics?.exact_hunk_overlap_pairs_48h || 0), 0);
   const totalBurn = set.reduce((acc, r) => acc + (r.burn?.total_monthly_burn_usd || 0), 0);
+  const totalObserved = set.reduce((acc, r) => acc + (r.burn?.observed_sample_burn_usd || 0), 0);
+  const cappedCount = set.filter((r) => r.burn?.window_capped).length;
 
   document.getElementById('agg-repos').textContent = String(set.length);
   document.getElementById('agg-prs').textContent = totalPrs.toLocaleString('en-US');
   document.getElementById('agg-abandoned').textContent = totalAbandoned.toLocaleString('en-US');
   document.getElementById('agg-thrash').textContent = totalThrash.toLocaleString('en-US');
+  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn (${set.length} ${set.length === 1 ? 'Repo' : 'Repos'})`;
   document.getElementById('agg-burn').textContent = `${formatUsdFull(totalBurn)} / mo`;
+  const obsNote = cappedCount > 0
+    ? `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped at 4.3×)`
+    : `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} across all analyzed PRs`;
+  document.getElementById('agg-observed-note').textContent = obsNote;
 }
 
 function sortedFilteredReports() {
@@ -147,16 +156,19 @@ function sortedFilteredReports() {
         return (b.burn?.total_monthly_burn_usd || 0) - (a.burn?.total_monthly_burn_usd || 0);
       case 'agent':
         return (b.agent_footprint?.agent_share_pct || 0) - (a.agent_footprint?.agent_share_pct || 0);
-      case 'zombie':
-        return (b.forensics?.zombie_green_pct || 0) - (a.forensics?.zombie_green_pct || 0);
+      case 'zombie': {
+        const za = a.forensics?.zombie_green_pct === null || a.forensics?.zombie_green_pct === undefined ? -1 : a.forensics.zombie_green_pct;
+        const zb = b.forensics?.zombie_green_pct === null || b.forensics?.zombie_green_pct === undefined ? -1 : b.forensics.zombie_green_pct;
+        return zb - za || (b.forensics?.zombie_green_sample_size || 0) - (a.forensics?.zombie_green_sample_size || 0);
+      }
       case 'reverts':
         return (b.forensics?.explicit_reverts || 0) - (a.forensics?.explicit_reverts || 0);
       case 'slop':
-      default:
-        return (
-          (b.burn?.slop_index || 0) - (a.burn?.slop_index || 0) ||
-          (b.burn?.total_monthly_burn_usd || 0) - (a.burn?.total_monthly_burn_usd || 0)
-        );
+      default: {
+        const sa = a.burn?.slop_index === null || a.burn?.slop_index === undefined ? -1 : a.burn.slop_index;
+        const sb = b.burn?.slop_index === null || b.burn?.slop_index === undefined ? -1 : b.burn.slop_index;
+        return sb - sa || (b.burn?.total_monthly_burn_usd || 0) - (a.burn?.total_monthly_burn_usd || 0);
+      }
     }
   });
   return filtered;
@@ -177,35 +189,43 @@ function renderLeaderboard() {
   }
 
   for (const r of rows) {
-    const tr = el('tr', r.repo === state.selectedRepoKey ? 'is-selected' : '');
+    const isSelected = r.repo === state.selectedRepoKey;
+    const tr = el('tr', isSelected ? 'is-selected' : '');
 
-    // Col 1: Repo + stars
+    // Col 1: Repo + stars + mirror/window badges
     const tdRepo = el('td');
     const repoBtn = el('button', 'repo-cell-btn');
     repoBtn.type = 'button';
+    repoBtn.setAttribute('aria-pressed', String(isSelected));
     repoBtn.appendChild(el('span', '', r.repo));
     const subParts = [];
     if (r.stars > 0) subParts.push(`${r.stars.toLocaleString('en-US')} stars`);
-    if (r.source_mode !== 'benchmark') subParts.push(sourceLabel(r.source_mode));
-    else subParts.push(`${r.sample?.total_prs_fetched || 0} PRs`);
+    if (r.sample?.mirror_heavy_sample) {
+      subParts.push(`Mirror-heavy (${r.sample.excluded_dep_mirror_prs} excl.)`);
+    } else if (r.source_mode !== 'benchmark') {
+      subParts.push(sourceLabel(r.source_mode));
+    } else {
+      subParts.push(`${r.sample?.non_mirror_prs ?? r.sample?.total_prs_fetched ?? 0} PRs · ${r.sample?.raw_window_days ?? r.sample?.sample_window_days ?? 30}d`);
+    }
     repoBtn.appendChild(el('span', 'repo-stars', subParts.join(' · ')));
     tdRepo.appendChild(repoBtn);
 
     // Col 2: Slop Index
     const tdSlop = el('td', 'col-num');
-    const slopPill = el('span', gradePillClass(r.burn?.grade), `${r.burn?.slop_index ?? 0} · ${r.burn?.grade || 'N/A'}`);
+    const hasSlop = r.burn?.slop_index !== null && r.burn?.slop_index !== undefined;
+    const slopText = hasSlop ? `${r.burn.slop_index} · ${r.burn.grade}` : 'N/A · Mirrors';
+    const slopPill = el('span', gradePillClass(hasSlop ? r.burn?.grade : 'N/A'), slopText);
     tdSlop.appendChild(slopPill);
 
     // Col 3: AI / Bot %
-    const tdAgent = el(
-      'td',
-      'col-num',
-      `${r.agent_footprint?.agent_share_pct ?? 0}% (${r.agent_footprint?.agent_or_bot_prs ?? 0})`
-    );
+    const agentText = r.sample?.mirror_heavy_sample
+      ? `${r.agent_footprint?.agent_share_pct ?? 0}% (${r.sample.excluded_dep_mirror_prs} mirrors excl.)`
+      : `${r.agent_footprint?.agent_share_pct ?? 0}% (${r.agent_footprint?.agent_or_bot_prs ?? 0})`;
+    const tdAgent = el('td', 'col-num', agentText);
 
     // Col 4: Overall Abandoned Rate
     const abandonPct = Math.round((r.agent_footprint?.overall_abandon_rate || 0) * 100);
-    const tdAbandon = el('td', 'col-num', `${abandonPct}%`);
+    const tdAbandon = el('td', 'col-num', hasSlop ? `${abandonPct}%` : 'N/A');
 
     // Col 5: Explicit Reverts
     const tdReverts = el('td', 'col-num', String(r.forensics?.explicit_reverts ?? 0));
@@ -214,10 +234,15 @@ function renderLeaderboard() {
     const tdThrash = el('td', 'col-num', String(r.forensics?.exact_hunk_overlap_pairs_48h ?? 0));
 
     // Col 7: Zombie-Green %
-    const tdZombie = el('td', 'col-num', `${r.forensics?.zombie_green_pct ?? 0}%`);
+    const hasZombie = (r.forensics?.zombie_green_sample_size || 0) > 0 && r.forensics?.zombie_green_pct !== null && r.forensics?.zombie_green_pct !== undefined;
+    const tdZombie = el('td', 'col-num', hasZombie ? `${r.forensics.zombie_green_pct}%` : 'N/A (0)');
 
-    // Col 8: Monthly Burn
-    const tdBurn = el('td', 'col-num', formatUsdFull(r.burn?.total_monthly_burn_usd || 0));
+    // Col 8: Bounded Monthly Burn (+ capped note if short window)
+    const tdBurn = el('td', 'col-num');
+    tdBurn.appendChild(el('span', '', hasSlop ? formatUsdFull(r.burn?.total_monthly_burn_usd || 0) : 'N/A'));
+    if (hasSlop && r.burn?.window_capped) {
+      tdBurn.appendChild(el('span', 'cell-sub', `capped 4.3× · ${r.sample?.raw_window_days}d`));
+    }
 
     tr.append(tdRepo, tdSlop, tdAgent, tdAbandon, tdReverts, tdThrash, tdZombie, tdBurn);
 
@@ -276,15 +301,21 @@ function renderXrayDetail() {
   srcBadge.textContent = sourceLabel(r.source_mode);
   srcBadge.className = r.source_mode === 'live_github' ? 'pill pill-info' : r.source_mode === 'offline_json' ? 'pill pill-clean' : 'pill pill-neutral';
 
+  const hasSlop = burn.slop_index !== null && burn.slop_index !== undefined;
+  const nonMirrorCount = sample.non_mirror_prs ?? sample.total_prs_fetched ?? 0;
+  const excludedMirrors = sample.excluded_dep_mirror_prs ?? agent.dep_or_mirror_bot_prs ?? 0;
+  const rawWindowDays = sample.raw_window_days ?? sample.sample_window_days ?? 30;
+
   const gradeBadge = document.getElementById('xray-grade-badge');
-  gradeBadge.textContent = `Grade ${burn.grade} · ${burn.verdict}`;
-  gradeBadge.className = gradePillClass(burn.grade);
+  gradeBadge.textContent = hasSlop ? `Grade ${burn.grade} · ${burn.verdict}` : `Grade N/A · ${burn.verdict}`;
+  gradeBadge.className = gradePillClass(hasSlop ? burn.grade : 'N/A');
 
   const metaParts = [
-    `${sample.total_prs_fetched || 0} PRs inspected`,
-    `${sample.detailed_prs_with_diffs || 0} diffs + review histories`,
-    `~${sample.sample_window_days || 30}d observed window`,
+    `${nonMirrorCount}/${sample.total_prs_fetched || 0} non-mirror PRs`,
+    `${sample.detailed_prs_with_diffs || 0} diffs + reviews`,
+    `${rawWindowDays}d created-at window`,
   ];
+  if (excludedMirrors > 0) metaParts.push(`${excludedMirrors} dep/mirror bots excluded`);
   if (r.stars > 0) metaParts.unshift(`${r.stars.toLocaleString('en-US')} stars`);
   document.getElementById('xray-meta-line').textContent = metaParts.join(' · ');
 
@@ -296,18 +327,22 @@ function renderXrayDetail() {
     ghLink.classList.add('is-hidden');
   }
 
-  document.getElementById('xray-slop').textContent = `${burn.slop_index} / 100`;
+  document.getElementById('xray-slop').textContent = hasSlop ? `${burn.slop_index} / 100` : 'N/A';
   document.getElementById('xray-verdict').textContent = burn.verdict;
-  document.getElementById('xray-burn-mo').textContent = `${formatUsdFull(burn.total_monthly_burn_usd)}/mo`;
-  document.getElementById('xray-burn-yr').textContent = `${formatUsdFull(burn.annual_burn_usd)} / year`;
+  document.getElementById('xray-burn-mo').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)}/mo` : 'N/A';
+  document.getElementById('xray-burn-yr').textContent = hasSlop
+    ? `Observed sample: ${formatUsdFull(burn.observed_sample_burn_usd || 0)} · ${formatUsdFull(burn.annual_burn_usd)}/yr`
+    : 'Mirror-only / insufficient sample';
 
   document.getElementById('xray-agent-share').textContent = `${agent.agent_share_pct || 0}%`;
   document.getElementById('xray-agent-detail').textContent =
-    `${agent.agent_or_bot_prs || 0} coding-agent (${agent.dep_or_mirror_bot_prs || 0} dep bots excluded)`;
+    `${agent.agent_or_bot_prs || 0} coding-agent (${excludedMirrors} dep/mirror bots excluded)`;
 
-  document.getElementById('xray-zombie').textContent = `${forensics.zombie_green_pct || 0}%`;
-  document.getElementById('xray-zombie-detail').textContent =
-    `${forensics.zombie_green_unreviewed_merged || 0}/${forensics.zombie_green_sample_size || 0} merged w/ 0 human approvals`;
+  const hasZombie = (forensics.zombie_green_sample_size || 0) > 0 && forensics.zombie_green_pct !== null && forensics.zombie_green_pct !== undefined;
+  document.getElementById('xray-zombie').textContent = hasZombie ? `${forensics.zombie_green_pct}%` : 'N/A';
+  document.getElementById('xray-zombie-detail').textContent = hasZombie
+    ? `${forensics.zombie_green_unreviewed_merged || 0}/${forensics.zombie_green_sample_size || 0} merged w/ 0 human approvals`
+    : '0 non-mirror merged diffs with reviews';
 
   document.getElementById('xray-net-gross').textContent =
     `${forensics.net_effective_merged ?? 0} / ${forensics.gross_merged_detailed ?? 0}`;
@@ -315,23 +350,28 @@ function renderXrayDetail() {
     `endogenous alpha=${forensics.endogenous_churn_alpha ?? 0}`;
 
   // Formula meters
-  const comps = burn.slop_components || { waste: 0, thrash: 0, reverts: 0, zombie: 0 };
-  document.getElementById('comp-waste-val').textContent = `${comps.waste} / 30`;
-  document.getElementById('comp-waste-meter').value = comps.waste;
-  document.getElementById('comp-thrash-val').textContent = `${comps.thrash} / 25`;
-  document.getElementById('comp-thrash-meter').value = comps.thrash;
-  document.getElementById('comp-reverts-val').textContent = `${comps.reverts} / 20`;
-  document.getElementById('comp-reverts-meter').value = comps.reverts;
-  document.getElementById('comp-zombie-val').textContent = `${comps.zombie} / 25`;
-  document.getElementById('comp-zombie-meter').value = comps.zombie;
+  const comps = burn.slop_components || { waste: 0, thrash: 0, reverts: 0, zombie: null };
+  document.getElementById('comp-waste-val').textContent = `${comps.waste ?? 0} / 30`;
+  document.getElementById('comp-waste-meter').value = comps.waste ?? 0;
+  document.getElementById('comp-thrash-val').textContent = `${comps.thrash ?? 0} / 25`;
+  document.getElementById('comp-thrash-meter').value = comps.thrash ?? 0;
+  document.getElementById('comp-reverts-val').textContent = `${comps.reverts ?? 0} / 20`;
+  document.getElementById('comp-reverts-meter').value = comps.reverts ?? 0;
+  document.getElementById('comp-zombie-val').textContent =
+    comps.zombie !== null && comps.zombie !== undefined ? `${comps.zombie} / 25` : 'N/A (0 merged)';
+  document.getElementById('comp-zombie-meter').value = comps.zombie ?? 0;
 
   // Burn ledger
+  document.getElementById('burn-observed-ledger').textContent =
+    `${formatUsdFull(burn.observed_sample_burn_usd || 0)} (${burn.observed_rework_prs ?? 0} rework PRs)`;
   document.getElementById('burn-ci-abandoned').textContent = `${formatUsdFull(burn.wasted_abandoned_ci_usd_mo)} / mo`;
   document.getElementById('burn-rev-abandoned').textContent = `${formatUsdFull(burn.wasted_abandoned_review_usd_mo)} / mo`;
+  document.getElementById('burn-rework-label').textContent = `Revert & Hunk-Thrash Rework (${state.assumptions.revertMultiplier}×)`;
   document.getElementById('burn-rework').textContent = `${formatUsdFull(burn.revert_thrash_cost_usd_mo)} / mo`;
-  document.getElementById('burn-total-ledger').textContent = `${formatUsdFull(burn.total_monthly_burn_usd)} / mo`;
-  document.getElementById('burn-velocity').textContent =
-    `~${burn.monthly_prs_projected.toLocaleString('en-US')} PRs/mo (${burn.monthly_scale_factor}x scale)`;
+  document.getElementById('burn-total-ledger').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)} / mo` : 'N/A';
+  document.getElementById('burn-velocity').textContent = burn.window_capped
+    ? `${rawWindowDays}d window (<7d floor; capped ${burn.monthly_scale_factor}×)`
+    : `${rawWindowDays}d window (${burn.monthly_scale_factor}× · ~${burn.monthly_prs_projected.toLocaleString('en-US')} PRs/mo)`;
 
   // Evidence 1: Explicit Reverts
   renderEvidenceList(
@@ -397,7 +437,8 @@ function syncRepoSelector() {
   if (!select) return;
   clearNode(select);
   for (const r of state.reports) {
-    const opt = el('option', '', `${r.repo} (Slop ${r.burn?.slop_index ?? 0})`);
+    const slopLbl = r.burn?.slop_index !== null && r.burn?.slop_index !== undefined ? `Slop ${r.burn.slop_index}` : 'N/A';
+    const opt = el('option', '', `${r.repo} (${slopLbl})`);
     opt.value = r.repo;
     if (r.repo === state.selectedRepoKey) opt.selected = true;
     select.appendChild(opt);
@@ -408,6 +449,7 @@ function renderGuardrails() {
   const report = getSelectedReport();
   if (!report) return;
 
+  const safeRepo = sanitizeRepoLabel(report.repo);
   const yamlText = generateGitHubActionYaml(report, { stack: state.activeStack });
   const precommitText = generatePreCommitScript(report, { stack: state.activeStack });
   const svgText = generateSvgBadge(report);
@@ -420,8 +462,9 @@ function renderGuardrails() {
   document.getElementById('out-precommit').textContent = precommitText;
   document.getElementById('out-markdown').textContent = markdownText;
 
-  const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(report.repo)}&slop=${report.burn?.slop_index ?? 0}&burn=${report.burn?.total_monthly_burn_usd ?? 0}`;
-  document.getElementById('out-badge-md').textContent = `![PRBurn ${report.repo}](${badgeUrl})`;
+  const badgeSlop = report.burn?.slop_index !== null && report.burn?.slop_index !== undefined ? report.burn.slop_index : 0;
+  const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(safeRepo)}&slop=${badgeSlop}&burn=${report.burn?.total_monthly_burn_usd ?? 0}`;
+  document.getElementById('out-badge-md').textContent = `![PRBurn ${safeRepo}](${badgeUrl})`;
 
   // Render SVG preview strictly via inert Blob URL inside <img> (zero innerHTML!)
   if (state.badgeBlobUrl) {
@@ -432,7 +475,7 @@ function renderGuardrails() {
   state.badgeBlobUrl = URL.createObjectURL(blob);
   const previewImg = document.getElementById('badge-preview-img');
   previewImg.src = state.badgeBlobUrl;
-  previewImg.alt = `PRBurn badge for ${report.repo}: Slop ${report.burn?.slop_index ?? 0}/100`;
+  previewImg.alt = `PRBurn badge for ${safeRepo}: Slop ${report.burn?.slop_index ?? 'N/A'}`;
 }
 
 function downloadTextFile(filename, content, mimeType) {
@@ -663,10 +706,14 @@ async function handleLiveScan(ev) {
     });
 
     upsertReport(report);
+    const liveSlopText =
+      report.burn.slop_index !== null && report.burn.slop_index !== undefined
+        ? `Slop ${report.burn.slop_index}/100 (${report.burn.grade}), bounded ${formatUsdFull(report.burn.total_monthly_burn_usd)}/mo burn`
+        : `Grade N/A (${report.burn.verdict})`;
     showStatus(
       'live-scan-status',
       'ok',
-      `Live scan complete for ${report.repo}: Slop ${report.burn.slop_index}/100 (${report.burn.grade}), est. ${formatUsdFull(report.burn.total_monthly_burn_usd)}/mo burn. Forensic X-Ray and Guardrails updated.`
+      `Live scan complete for ${report.repo}: ${liveSlopText}. Forensic X-Ray and Guardrails updated.`
     );
 
     if (report.rate_limit && report.rate_limit.remaining !== null) {
@@ -687,10 +734,14 @@ function handleOfflineAnalyze(rawText) {
   try {
     const report = parseOfflinePayload(rawText, state.assumptions);
     upsertReport(report);
+    const offSlopText =
+      report.burn.slop_index !== null && report.burn.slop_index !== undefined
+        ? `Slop ${report.burn.slop_index}/100 (${report.burn.grade})`
+        : `Grade N/A (${report.burn.verdict})`;
     showStatus(
       'offline-status',
       'ok',
-      `Offline local analysis complete (0 network requests): ${report.repo} — ${report.sample.total_prs_fetched} PRs, Slop ${report.burn.slop_index}/100 (${report.burn.grade}).`
+      `Offline local analysis complete (0 network requests): ${report.repo} — ${report.sample.total_prs_fetched} PRs, ${offSlopText}.`
     );
     document.getElementById('xray-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
@@ -735,7 +786,9 @@ function wireEvents() {
     btn.addEventListener('click', () => {
       state.sortKey = btn.dataset.sort || 'slop';
       for (const b of document.querySelectorAll('.sort-btn')) {
-        b.classList.toggle('is-active', b === btn);
+        const active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
       }
       renderLeaderboard();
     });
@@ -761,9 +814,14 @@ function wireEvents() {
   patInput.addEventListener('input', () => {
     state.inMemoryPat = patInput.value.trim();
   });
-  document.getElementById('btn-clear-pat').addEventListener('click', () => {
+  const wipePatMemory = () => {
     state.inMemoryPat = '';
-    patInput.value = '';
+    if (patInput) patInput.value = '';
+  };
+  window.addEventListener('pagehide', wipePatMemory);
+  window.addEventListener('beforeunload', wipePatMemory);
+  document.getElementById('btn-clear-pat').addEventListener('click', () => {
+    wipePatMemory();
     showStatus('live-scan-status', 'info', 'In-memory GitHub token cleared.');
   });
 
@@ -771,6 +829,10 @@ function wireEvents() {
   const dropZone = document.getElementById('drop-zone');
   const fileInput = document.getElementById('offline-file-input');
   const textArea = document.getElementById('offline-json-text');
+
+  textArea.addEventListener('input', () => {
+    state.offlineFullPayload = null;
+  });
 
   const readDroppedFile = (file) => {
     if (!file) return;
@@ -781,7 +843,11 @@ function wireEvents() {
     const reader = new FileReader();
     reader.onload = () => {
       const content = String(reader.result || '');
-      textArea.value = content.slice(0, 50000);
+      state.offlineFullPayload = content;
+      const truncated = content.length > 50000;
+      textArea.value = truncated
+        ? `${content.slice(0, 50000)}\n/* Preview truncated at 50 KB — full ${(content.length / 1024).toFixed(0)} KB payload is loaded in memory */`
+        : content;
       handleOfflineAnalyze(content);
     };
     reader.onerror = () => showStatus('offline-status', 'error', 'Failed to read local file.');
@@ -809,11 +875,13 @@ function wireEvents() {
   });
 
   document.getElementById('btn-analyze-offline').addEventListener('click', () => {
-    handleOfflineAnalyze(textArea.value);
+    const payload = state.offlineFullPayload !== null ? state.offlineFullPayload : textArea.value;
+    handleOfflineAnalyze(payload);
   });
 
   document.getElementById('btn-load-sample-offline').addEventListener('click', () => {
     const sample = buildOfflineSampleJson();
+    state.offlineFullPayload = null;
     textArea.value = sample;
     handleOfflineAnalyze(sample);
   });
@@ -830,24 +898,47 @@ function wireEvents() {
     btn.addEventListener('click', () => {
       state.activeStack = btn.dataset.stack || 'claude-code';
       for (const b of document.querySelectorAll('.stack-btn')) {
-        b.classList.toggle('is-active', b === btn);
+        const active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
       }
       renderGuardrails();
     });
   }
 
   const tabs = ['yaml', 'precommit', 'badge', 'markdown'];
+  const activateTab = (target, focusBtn = false) => {
+    state.activeTab = target;
+    for (const t of tabs) {
+      const b = document.getElementById(`tab-${t}`);
+      const p = document.getElementById(`panel-${t}`);
+      const active = t === target;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+      b.setAttribute('tabindex', active ? '0' : '-1');
+      p.classList.toggle('is-hidden', !active);
+      if (active && focusBtn) b.focus();
+    }
+  };
   for (const tabBtn of document.querySelectorAll('.tab-btn')) {
     tabBtn.addEventListener('click', () => {
-      const target = tabBtn.dataset.tab || 'yaml';
-      state.activeTab = target;
-      for (const t of tabs) {
-        const b = document.getElementById(`tab-${t}`);
-        const p = document.getElementById(`panel-${t}`);
-        const active = t === target;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-selected', active ? 'true' : 'false');
-        p.classList.toggle('is-hidden', !active);
+      activateTab(tabBtn.dataset.tab || 'yaml', false);
+    });
+    tabBtn.addEventListener('keydown', (ev) => {
+      const idx = tabs.indexOf(tabBtn.dataset.tab || 'yaml');
+      if (idx < 0) return;
+      if (ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        activateTab(tabs[(idx + 1) % tabs.length], true);
+      } else if (ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        activateTab(tabs[(idx - 1 + tabs.length) % tabs.length], true);
+      } else if (ev.key === 'Home') {
+        ev.preventDefault();
+        activateTab(tabs[0], true);
+      } else if (ev.key === 'End') {
+        ev.preventDefault();
+        activateTab(tabs[tabs.length - 1], true);
       }
     });
   }
@@ -879,6 +970,25 @@ function wireEvents() {
   document.getElementById('btn-copy-markdown').addEventListener('click', (ev) => {
     copyWithFeedback(ev.currentTarget, document.getElementById('out-markdown').textContent);
   });
+}
+
+function renderPricingFallback() {
+  const grid = document.getElementById('pricing-grid');
+  const foot = document.getElementById('pricing-footer-note');
+  clearNode(grid);
+  clearNode(foot);
+
+  const box = el('div', 'status-banner status-info');
+  box.appendChild(
+    document.createTextNode(
+      'Unable to load live plan catalog (/offers.json). Refresh to retry, or contact '
+    )
+  );
+  const mail = el('a', '', 'support@integrityharness.dev');
+  mail.href = 'mailto:support@integrityharness.dev';
+  box.appendChild(mail);
+  box.appendChild(document.createTextNode(' for Integrity Harness Cloud Pro ($49/mo), Team ($249/mo), or the 5-Day AI Slop Audit ($1,500).'));
+  grid.appendChild(box);
 }
 
 async function bootstrap() {
@@ -925,8 +1035,10 @@ async function bootstrap() {
       const offers = await offersRes.value.json();
       renderPricing(offers);
     } catch {
-      // Keep fallback message
+      renderPricingFallback();
     }
+  } else {
+    renderPricingFallback();
   }
 }
 

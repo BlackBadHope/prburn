@@ -22,6 +22,7 @@ export async function onRequestGet() {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY',
       },
     }
   );

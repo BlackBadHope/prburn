@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_COST_ASSUMPTIONS,
+  MIN_EXTRAPOLATION_WINDOW_DAYS,
   analyzePrDataset,
   classifyAuthor,
   computeBurnEstimate,
+  countNetHumanApprovals,
   fetchGitHubRepoForensics,
   hunksOverlap,
   isNoiseFile,
@@ -177,6 +179,8 @@ test('analyzePrDataset accurately detects reverts, 48h hunk-overlap thrash, Zomb
   });
 
   assert.equal(report.sample.total_prs_fetched, 5);
+  assert.equal(report.sample.non_mirror_prs, 4); // dependabot #14 excluded from active sample!
+  assert.equal(report.sample.excluded_dep_mirror_prs, 1);
   assert.equal(report.agent_footprint.agent_or_bot_prs, 3); // #10, #11, #13 (dependabot #14 excluded!)
   assert.equal(report.agent_footprint.dep_or_mirror_bot_prs, 1);
   assert.equal(report.agent_footprint.agent_closed_unmerged, 1);
@@ -193,15 +197,20 @@ test('analyzePrDataset accurately detects reverts, 48h hunk-overlap thrash, Zomb
     false
   );
   assert.ok(report.burn.slop_index > 40);
+  assert.ok(report.burn.observed_sample_burn_usd > 0);
   assert.ok(report.burn.total_monthly_burn_usd > 0);
+  // Short 2-day window must be capped at 7-day floor (<= 4.286x)
+  assert.equal(report.burn.window_capped, true);
+  assert.ok(report.burn.monthly_scale_factor <= 30 / MIN_EXTRAPOLATION_WINDOW_DAYS + 0.01);
 });
 
 test('edge cases: 0 PRs, malformed PRs, and negative cost assumptions stay finite and non-negative', () => {
   const empty = analyzePrDataset({ full_name: 'acme/empty', stargazers_count: -10 }, [], {});
   assert.equal(empty.stars, 0);
-  assert.equal(empty.burn.slop_index, 0);
+  assert.equal(empty.burn.slop_index, null);
   assert.equal(empty.burn.total_monthly_burn_usd, 0);
   assert.equal(empty.burn.grade, 'N/A');
+  assert.equal(empty.forensics.zombie_green_pct, null);
 
   const malformed = analyzePrDataset(null, [null, {}, { number: -5, title: null, state: 'closed' }], null);
   assert.equal(malformed.sample.total_prs_fetched, 2);
@@ -254,4 +263,106 @@ test('fetchGitHubRepoForensics handles HTTP 403 rate limits cleanly with reset g
     () => fetchGitHubRepoForensics('openai/codex', { fetchImpl: fakeFetch }),
     (err) => err.code === 'RATE_LIMIT' && /rate limit reached/i.test(err.message)
   );
+});
+
+test('math hardening: sub-day window capped at 7d floor, zero biased subsample extrapolation, slow >90d window scales down honestly', () => {
+  // 100 PRs all created within 12 hours (0.5d), only 25 detailed, 4 churned merged PRs
+  const baseMs = Date.parse('2026-12-26T00:00:00Z');
+  const prs = Array.from({ length: 100 }, (_, i) => ({
+    number: i + 1,
+    title: i % 10 === 0 ? 'fix: hotfix burst' : 'feat: update',
+    state: 'closed',
+    merged_at: i < 80 ? new Date(baseMs + i * 360_000).toISOString() : null,
+    created_at: new Date(baseMs + i * 360_000).toISOString(),
+    updated_at: new Date(baseMs + i * 360_000).toISOString(),
+    user: { login: i < 20 ? 'claude-bot' : 'dev', type: i < 20 ? 'Bot' : 'User' },
+  }));
+  const details = {};
+  for (let i = 1; i <= 25; i++) {
+    details[i] = {
+      files: [{ filename: 'src/core.js', patch: '@@ -10,5 +10,12 @@' }],
+      reviews: [],
+    };
+  }
+  const rep = analyzePrDataset({ full_name: 'acme/burst' }, prs, details);
+  assert.equal(rep.burn.window_capped, true);
+  assert.ok(rep.burn.monthly_scale_factor <= 4.29, `Expected <=4.29x scale, got ${rep.burn.monthly_scale_factor}`);
+  assert.ok(rep.burn.observed_rework_prs <= 25, 'Must never extrapolate detailed subset uniformly to 100');
+  assert.equal(rep.burn.observed_rework_prs, rep.forensics.churned_pr_count);
+
+  // Slow 180-day window must scale DOWN to 30/180 = 0.167x (not clamped at 90d!)
+  const slowPrs = [
+    { number: 1, title: 'feat: a', state: 'closed', merged_at: null, created_at: '2026-06-01T00:00:00Z', user: { login: 'u1' } },
+    { number: 2, title: 'feat: b', state: 'closed', merged_at: null, created_at: '2026-11-28T00:00:00Z', user: { login: 'u2' } },
+  ];
+  const slowRep = analyzePrDataset({ full_name: 'acme/slow' }, slowPrs, {});
+  assert.equal(slowRep.burn.window_capped, false);
+  assert.ok(slowRep.sample.raw_window_days >= 179, `Expected ~180d, got ${slowRep.sample.raw_window_days}`);
+  assert.ok(slowRep.burn.monthly_scale_factor < 0.2, `Expected <0.2x scale, got ${slowRep.burn.monthly_scale_factor}`);
+});
+
+test('math hardening: mirror bots excluded from hunk thrash & burn, unmerged PRs excluded from 48h hunk thrash, latest review state supersedes stale approval', () => {
+  // Latest review state: Alice approves, then requests changes => 0 net approvals (Zombie-Green!)
+  const revCounts = countNetHumanApprovals(
+    [
+      { user: { login: 'alice', type: 'User' }, state: 'APPROVED', submitted_at: '2026-12-20T10:00:00Z' },
+      { user: { login: 'alice', type: 'User' }, state: 'CHANGES_REQUESTED', submitted_at: '2026-12-20T11:00:00Z' },
+      { user: { login: 'alice', type: 'User' }, state: 'COMMENTED', submitted_at: '2026-12-20T12:00:00Z' },
+    ],
+    'author1'
+  );
+  assert.equal(revCounts.humanApprovals, 0);
+
+  // Copybara-only repo => Grade N/A, 0 hunk oscillations, 0 burn, zombie_green_pct === null
+  const mirrorPrs = [
+    { number: 1, title: 'feat: sync', state: 'closed', merged_at: '2026-12-20T10:00:00Z', created_at: '2026-12-20T09:00:00Z', user: { login: 'copybara-service[bot]', type: 'Bot' } },
+    { number: 2, title: 'fix: sync', state: 'closed', merged_at: '2026-12-20T12:00:00Z', created_at: '2026-12-20T11:00:00Z', user: { login: 'copybara-service[bot]', type: 'Bot' } },
+  ];
+  const mirrorDet = {
+    1: { files: [{ filename: 'src/a.rs', patch: '@@ -1,5 +1,10 @@' }], reviews: [] },
+    2: { files: [{ filename: 'src/a.rs', patch: '@@ -2,5 +2,10 @@' }], reviews: [] },
+  };
+  const mirrorRep = analyzePrDataset({ full_name: 'openai/codex' }, mirrorPrs, mirrorDet);
+  assert.equal(mirrorRep.sample.mirror_heavy_sample, true);
+  assert.equal(mirrorRep.sample.non_mirror_prs, 0);
+  assert.equal(mirrorRep.forensics.exact_hunk_overlap_pairs_48h, 0);
+  assert.equal(mirrorRep.forensics.zombie_green_pct, null);
+  assert.equal(mirrorRep.burn.slop_index, null);
+  assert.equal(mirrorRep.burn.total_monthly_burn_usd, 0);
+
+  // Two closed-unmerged PRs touching same hunk within 48h must NOT count as merged hunk thrash
+  const unmergedPrs = [
+    { number: 10, title: 'feat: draft 1', state: 'closed', merged_at: null, created_at: '2026-12-20T10:00:00Z', user: { login: 'dev1' } },
+    { number: 11, title: 'fix: draft 2', state: 'closed', merged_at: null, created_at: '2026-12-20T12:00:00Z', user: { login: 'dev2' } },
+  ];
+  const unmergedDet = {
+    10: { files: [{ filename: 'src/x.js', patch: '@@ -1,5 +1,10 @@' }], reviews: [] },
+    11: { files: [{ filename: 'src/x.js', patch: '@@ -1,5 +1,10 @@' }], reviews: [] },
+  };
+  const unmergedRep = analyzePrDataset({ full_name: 'acme/unmerged' }, unmergedPrs, unmergedDet);
+  assert.equal(unmergedRep.forensics.exact_hunk_overlap_pairs_48h, 0);
+  assert.equal(unmergedRep.forensics.zombie_green_pct, null);
+});
+
+test('security hardening: parseOfflinePayload Case 1 strictly sanitizes hostile pre-built reports', () => {
+  const hostile = JSON.stringify({
+    repo: 'evil/repo](javascript:alert(1))\nfoo',
+    html_url: 'javascript:alert(1)',
+    __proto__: { polluted: true },
+    sample: { total_prs_fetched: 10, closed_unmerged_in_sample: 2, sample_window_days: 10 },
+    agent_footprint: { agent_or_bot_prs: 2, agent_share_pct: 20, agent_abandon_rate: 0.2, overall_abandon_rate: 0.2 },
+    forensics: {
+      explicit_reverts: 1,
+      revert_prs: [{ number: 1, title: 'Revert [click](javascript:alert(1))', author: 'bob', url: 'https://github.com/a/b)[x](javascript:alert(1))' }],
+      exact_hunk_overlap_pairs_48h: 0,
+      churned_pr_count: 0,
+      zombie_green_sample_size: 0,
+      zombie_green_pct: 0,
+    },
+  });
+  const rep = parseOfflinePayload(hostile);
+  assert.equal(rep.html_url, '');
+  assert.equal(rep.forensics.revert_prs[0].url, '');
+  assert.equal(rep.forensics.zombie_green_pct, null);
+  assert.equal(({}).polluted, undefined);
 });

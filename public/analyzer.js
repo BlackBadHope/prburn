@@ -11,17 +11,20 @@
  *   - Transparent monthly CI + reviewer burn dollar projections
  */
 
-export const ANALYZER_VERSION = '1.0.0';
+export const ANALYZER_VERSION = '1.1.0';
 
 export const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+export const MIN_EXTRAPOLATION_WINDOW_DAYS = 7;
+export const MAX_WINDOW_DAYS = 3650;
 
 const DEP_OR_MIRROR_BOT_RE = /(^dependabot|^renovate|^copyberry|^copybara|^mergify|^kodiak|^bors|^release-please|^changesets|^greenkeeper|^snyk-bot|^pre-commit-ci|^imgbot|^allcontributors)/i;
 const BOT_LOGIN_RE = /(\[bot\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode-agent)/i;
 const AI_REF_RE = /(^|\/|-|_)(copilot|devin|claude|codex|cursor|opencode|openhands|autofix|swe-agent|aider|cline|roo|windsurf|agent-fix)(\/|-|_|$)/i;
 const AI_BODY_RE = /(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin|opencode|openhands|anthropic|openai|aider|cline|windsurf)|generated\s+(with|by)\s+(claude|codex|copilot|cursor|devin|opencode|openhands|ai|aider|cline)|🤖\s*generated\s+with|claude\s+code\s+session|made\s+with\s+cursor)/i;
 const FIX_TITLE_RE = /\b(fix|hotfix|revert|rollback|ci|lint|flaky|retry|format|typecheck|build|broken|oops|followup|follow-up|patch|regression)\b/i;
-const REVERT_RE = /(^revert\b|\brevert\s+["'#]|\brollback\b|\bback\s*out\b)/i;
+const REVERT_RE = /(^revert\b|\brevert(?:s|ed|ing)?\s+["'#\(]|\brevert\s+pr\b|\brollback\b|\bback\s*out\b)/i;
 const NOISE_FILE_RE = /(package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|bun\.lockb?$|Cargo\.lock$|poetry\.lock$|uv\.lock$|go\.sum$|composer\.lock$|Gemfile\.lock$|\/i18n\/|\/locales?\/|translation\.json$|\.snap$)/i;
+const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
 export const DEFAULT_COST_ASSUMPTIONS = Object.freeze({
   ciMinutesPerRun: 14,
@@ -29,6 +32,8 @@ export const DEFAULT_COST_ASSUMPTIONS = Object.freeze({
   ciCostPerMinUsd: 0.016,
   reviewerHourlyUsd: 115,
   reviewerMinutesPerPr: 18,
+  agentAbandonedReviewWeight: 0.5,
+  humanAbandonedReviewWeight: 0.25,
   revertMultiplier: 2.2,
   windowDaysFallback: 30,
 });
@@ -51,6 +56,15 @@ function round3(n) {
   return Math.round((Number(n) || 0) * 1000) / 1000;
 }
 
+function sanitizeText(val, maxLen = 220, fallback = '') {
+  const s = String(val ?? '')
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return s || fallback;
+}
+
 export function normalizeAssumptions(input = {}) {
   const src = input && typeof input === 'object' ? input : {};
   return {
@@ -59,8 +73,20 @@ export function normalizeAssumptions(input = {}) {
     ciCostPerMinUsd: clampNum(src.ciCostPerMinUsd, 0.001, 2.0, DEFAULT_COST_ASSUMPTIONS.ciCostPerMinUsd),
     reviewerHourlyUsd: clampNum(src.reviewerHourlyUsd, 10, 500, DEFAULT_COST_ASSUMPTIONS.reviewerHourlyUsd),
     reviewerMinutesPerPr: clampNum(src.reviewerMinutesPerPr, 1, 180, DEFAULT_COST_ASSUMPTIONS.reviewerMinutesPerPr),
+    agentAbandonedReviewWeight: clampNum(
+      src.agentAbandonedReviewWeight,
+      0,
+      1,
+      DEFAULT_COST_ASSUMPTIONS.agentAbandonedReviewWeight
+    ),
+    humanAbandonedReviewWeight: clampNum(
+      src.humanAbandonedReviewWeight,
+      0,
+      1,
+      DEFAULT_COST_ASSUMPTIONS.humanAbandonedReviewWeight
+    ),
     revertMultiplier: clampNum(src.revertMultiplier, 1, 10, DEFAULT_COST_ASSUMPTIONS.revertMultiplier),
-    windowDaysFallback: clampNum(src.windowDaysFallback, 1, 365, DEFAULT_COST_ASSUMPTIONS.windowDaysFallback),
+    windowDaysFallback: clampNum(src.windowDaysFallback, 7, 365, DEFAULT_COST_ASSUMPTIONS.windowDaysFallback),
   };
 }
 
@@ -190,11 +216,56 @@ export function isCodingAgentClass(kind) {
 
 export function isSafeGitHubUrl(url) {
   if (typeof url !== 'string') return false;
-  return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_./#?=&%-]*)?$/.test(url);
+  if (/[()\s\[\]<>`"']/.test(url)) return false;
+  return /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/(?:pull|issues|commit)\/[A-Za-z0-9_.-]+)?$/.test(url);
 }
 
 /**
- * Pure deterministic monthly CI + reviewer burn calculator and composite Slop Index (0-100).
+ * Computes net human approvals by reducing reviews chronologically per reviewer login
+ * to each reviewer's latest decisive state (APPROVED / CHANGES_REQUESTED / DISMISSED).
+ */
+export function countNetHumanApprovals(reviews, authorLogin) {
+  if (!Array.isArray(reviews)) return { humanApprovals: null, botReviews: null };
+
+  const ordered = reviews
+    .filter((r) => r && typeof r === 'object')
+    .map((r, idx) => ({
+      review: r,
+      idx,
+      ts: Date.parse(r.submitted_at || r.created_at || '') || 0,
+    }))
+    .sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
+
+  const latestDecisionByHuman = new Map();
+  const botReviewers = new Set();
+  const safeAuthor = String(authorLogin || '').toLowerCase();
+
+  for (const { review: r } of ordered) {
+    const login = String(r.user?.login || r.author || '').trim();
+    if (!login) continue;
+    const isBot = r.user?.type === 'Bot' || BOT_LOGIN_RE.test(login) || DEP_OR_MIRROR_BOT_RE.test(login);
+    if (isBot) {
+      botReviewers.add(login.toLowerCase());
+      continue;
+    }
+    if (login.toLowerCase() === safeAuthor) continue;
+
+    const state = String(r.state || '').toUpperCase();
+    if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED') {
+      latestDecisionByHuman.set(login.toLowerCase(), state);
+    }
+  }
+
+  let approvals = 0;
+  for (const st of latestDecisionByHuman.values()) {
+    if (st === 'APPROVED') approvals += 1;
+  }
+  return { humanApprovals: approvals, botReviews: botReviewers.size };
+}
+
+/**
+ * Pure deterministic Observed-Sample + 7-day-floor Bounded Monthly CI/Reviewer Burn calculator
+ * and composite Slop Index (0-100). Zero biased subsample scaling; sub-7d bursts are capped.
  */
 export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST_ASSUMPTIONS) {
   const assumptions = normalizeAssumptions(rawAssumptions);
@@ -202,58 +273,97 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
   const agent = reportMetrics?.agent_footprint || {};
   const forensics = reportMetrics?.forensics || {};
 
-  const totalPrs = Math.max(0, Number(sample.total_prs_fetched) || 0);
-  if (totalPrs === 0) {
+  const ciPerPr = assumptions.ciMinutesPerRun * assumptions.ciRunsPerPr * assumptions.ciCostPerMinUsd;
+  const reviewPerPr = (assumptions.reviewerMinutesPerPr / 60) * assumptions.reviewerHourlyUsd;
+
+  const totalFetched = Math.max(0, Number(sample.total_prs_fetched) || 0);
+  const excludedMirrors = Math.max(0, Number(sample.excluded_dep_mirror_prs ?? agent.dep_or_mirror_bot_prs) || 0);
+  const nonMirrorPrs =
+    sample.non_mirror_prs !== undefined && sample.non_mirror_prs !== null
+      ? Math.max(0, Number(sample.non_mirror_prs) || 0)
+      : Math.max(0, totalFetched - excludedMirrors);
+  const mirrorHeavy = Boolean(sample.mirror_heavy_sample) || (totalFetched > 0 && excludedMirrors >= totalFetched * 0.5);
+
+  const rawWindowCandidate = sample.raw_window_days ?? sample.sample_window_days;
+  const rawWindowDays =
+    Number.isFinite(Number(rawWindowCandidate)) && Number(rawWindowCandidate) > 0
+      ? clampNum(rawWindowCandidate, 0.1, MAX_WINDOW_DAYS, assumptions.windowDaysFallback)
+      : assumptions.windowDaysFallback;
+  const effectiveWindowDays = Math.max(MIN_EXTRAPOLATION_WINDOW_DAYS, rawWindowDays);
+  const windowCapped = nonMirrorPrs > 0 && rawWindowDays < MIN_EXTRAPOLATION_WINDOW_DAYS;
+  const scaleFactor = round3(30 / effectiveWindowDays);
+
+  if (nonMirrorPrs === 0 || (mirrorHeavy && nonMirrorPrs < 5)) {
+    const verdict =
+      totalFetched === 0
+        ? 'No pull requests in sample'
+        : excludedMirrors > 0
+          ? 'Mirror-heavy sample (insufficient non-mirror PRs)'
+          : 'Insufficient pull requests in sample';
     return {
       assumptions,
-      sample_window_days: assumptions.windowDaysFallback,
-      monthly_scale_factor: 1,
-      monthly_prs_projected: 0,
-      ci_cost_per_pr_usd: round2(assumptions.ciMinutesPerRun * assumptions.ciRunsPerPr * assumptions.ciCostPerMinUsd),
-      reviewer_cost_per_pr_usd: round2((assumptions.reviewerMinutesPerPr / 60) * assumptions.reviewerHourlyUsd),
+      raw_window_days: round1(rawWindowDays),
+      effective_window_days: round1(effectiveWindowDays),
+      sample_window_days: round1(rawWindowDays),
+      window_capped: false,
+      low_confidence_window: true,
+      monthly_scale_factor: scaleFactor,
+      monthly_prs_projected: Math.round(nonMirrorPrs * scaleFactor),
+      ci_cost_per_pr_usd: round2(ciPerPr),
+      reviewer_cost_per_pr_usd: round2(reviewPerPr),
+      observed_rework_prs: 0,
+      observed_sample_ci_abandoned_usd: 0,
+      observed_sample_review_abandoned_usd: 0,
+      observed_sample_rework_usd: 0,
+      observed_sample_burn_usd: 0,
       wasted_abandoned_ci_usd_mo: 0,
       wasted_abandoned_review_usd_mo: 0,
       revert_thrash_cost_usd_mo: 0,
       total_monthly_burn_usd: 0,
       annual_burn_usd: 0,
-      zombie_merges_per_month: 0,
-      slop_index: 0,
+      zombie_merges_per_month: null,
+      zombie_unmeasured: true,
+      slop_index: null,
       grade: 'N/A',
-      verdict: 'No pull requests in sample',
-      slop_components: { waste: 0, thrash: 0, reverts: 0, zombie: 0 },
+      verdict,
+      slop_components: { waste: 0, thrash: 0, reverts: 0, zombie: null },
     };
   }
 
-  const windowDays = clampNum(sample.sample_window_days, 1, 90, assumptions.windowDaysFallback);
-  const scaleFactor = round3(30 / windowDays);
-  const monthlyPrsProjected = Math.round(totalPrs * scaleFactor);
-
-  const ciPerPr = assumptions.ciMinutesPerRun * assumptions.ciRunsPerPr * assumptions.ciCostPerMinUsd;
-  const reviewPerPr = (assumptions.reviewerMinutesPerPr / 60) * assumptions.reviewerHourlyUsd;
-
   const closedUnmerged = Math.max(0, Number(sample.closed_unmerged_in_sample) || 0);
+  const agentClosedUnmerged = Math.min(closedUnmerged, Math.max(0, Number(agent.agent_closed_unmerged) || 0));
+  const humanClosedUnmerged = Math.max(0, closedUnmerged - agentClosedUnmerged);
+
   const explicitReverts = Math.max(0, Number(forensics.explicit_reverts) || 0);
   const churnedPrs = Math.max(0, Number(forensics.churned_pr_count) || 0);
-  const detailedCount = Math.max(0, Number(sample.detailed_prs_with_diffs) || 0);
 
-  // Scale churned PRs measured in detailed subset proportionally to full sample
-  const projectedChurnedInSample =
-    detailedCount > 0 ? Math.min(totalPrs, Math.round((churnedPrs / detailedCount) * totalPrs)) : 0;
-  const reworkEventsInSample = Math.max(explicitReverts, projectedChurnedInSample);
+  // Exact Set-union count of observed rework PRs (zero biased subsample scaling!)
+  const observedReworkPrs =
+    forensics.observed_rework_prs !== undefined && forensics.observed_rework_prs !== null
+      ? Math.max(0, Number(forensics.observed_rework_prs) || 0)
+      : Math.max(explicitReverts, churnedPrs);
 
-  // Abandoned PRs consume full CI cycles + ~50% of a normal review pass for triage
-  const wastedAbandonedCiMo = closedUnmerged * scaleFactor * ciPerPr;
-  const wastedAbandonedReviewMo = closedUnmerged * scaleFactor * (reviewPerPr * 0.5);
+  // Unscaled observed-sample dollars (directly tied to PRs in sample)
+  const obsAbandonedCi = closedUnmerged * ciPerPr;
+  const obsAbandonedReview =
+    agentClosedUnmerged * (reviewPerPr * assumptions.agentAbandonedReviewWeight) +
+    humanClosedUnmerged * (reviewPerPr * assumptions.humanAbandonedReviewWeight);
+  const obsRework = observedReworkPrs * (ciPerPr + reviewPerPr) * assumptions.revertMultiplier;
+  const obsTotalBurn = Math.max(0, obsAbandonedCi + obsAbandonedReview + obsRework);
 
-  // Reverts & 48h hunk-thrash rework consume revertMultiplier * (CI + full review)
-  const revertThrashMo = reworkEventsInSample * scaleFactor * (ciPerPr + reviewPerPr) * assumptions.revertMultiplier;
-
-  const totalMonthlyBurn = Math.max(0, wastedAbandonedCiMo + wastedAbandonedReviewMo + revertThrashMo);
+  // Bounded monthly run-rate (7-day window floor => max 4.286x scale)
+  const wastedAbandonedCiMo = obsAbandonedCi * scaleFactor;
+  const wastedAbandonedReviewMo = obsAbandonedReview * scaleFactor;
+  const revertThrashMo = obsRework * scaleFactor;
+  const totalMonthlyBurn = Math.max(0, obsTotalBurn * scaleFactor);
   const annualBurn = totalMonthlyBurn * 12;
 
-  const zombiePct = clampNum(forensics.zombie_green_pct, 0, 100, 0);
+  const zombieSampleSize = Math.max(0, Number(forensics.zombie_green_sample_size) || 0);
+  const zombieMeasured =
+    zombieSampleSize > 0 && forensics.zombie_green_pct !== null && forensics.zombie_green_pct !== undefined;
+  const zombiePct = zombieMeasured ? clampNum(forensics.zombie_green_pct, 0, 100, 0) : null;
   const mergedInSample = Math.max(0, Number(sample.merged_in_sample) || 0);
-  const zombieMergesPerMonth = Math.round(mergedInSample * (zombiePct / 100) * scaleFactor);
+  const zombieMergesPerMonth = zombieMeasured ? Math.round(mergedInSample * (zombiePct / 100) * scaleFactor) : null;
 
   // Composite Slop Index (0..100), transparent weighted formula
   const overallAbandon = clampNum(agent.overall_abandon_rate, 0, 1, 0);
@@ -261,14 +371,14 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
   const effectiveWasteRate = Math.min(1, Math.max(overallAbandon, overallAbandon * 0.65 + agentAbandon * 0.35));
 
   const alpha = clampNum(forensics.endogenous_churn_alpha, 0, 1, 0);
-  const revertDensity = Math.min(1, (explicitReverts / Math.max(1, totalPrs)) * 10);
+  const revertDensity = Math.min(1, (explicitReverts / Math.max(1, nonMirrorPrs)) * 10);
 
   const compWaste = round1(effectiveWasteRate * 30);
   const compThrash = round1(Math.min(1, alpha * 2.5) * 25);
   const compReverts = round1(revertDensity * 20);
-  const compZombie = round1((zombiePct / 100) * 25);
+  const compZombie = zombieMeasured ? round1((zombiePct / 100) * 25) : null;
 
-  const slopIndex = Math.min(100, Math.max(0, Math.round(compWaste + compThrash + compReverts + compZombie)));
+  const slopIndex = Math.min(100, Math.max(0, Math.round(compWaste + compThrash + compReverts + (compZombie ?? 0))));
 
   let grade = 'A';
   let verdict = 'Tight Gate';
@@ -288,17 +398,27 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
 
   return {
     assumptions,
-    sample_window_days: round1(windowDays),
+    raw_window_days: round1(rawWindowDays),
+    effective_window_days: round1(effectiveWindowDays),
+    sample_window_days: round1(rawWindowDays),
+    window_capped: windowCapped,
+    low_confidence_window: windowCapped,
     monthly_scale_factor: scaleFactor,
-    monthly_prs_projected: monthlyPrsProjected,
+    monthly_prs_projected: Math.round(nonMirrorPrs * scaleFactor),
     ci_cost_per_pr_usd: round2(ciPerPr),
     reviewer_cost_per_pr_usd: round2(reviewPerPr),
+    observed_rework_prs: observedReworkPrs,
+    observed_sample_ci_abandoned_usd: Math.round(obsAbandonedCi),
+    observed_sample_review_abandoned_usd: Math.round(obsAbandonedReview),
+    observed_sample_rework_usd: Math.round(obsRework),
+    observed_sample_burn_usd: Math.round(obsTotalBurn),
     wasted_abandoned_ci_usd_mo: Math.round(wastedAbandonedCiMo),
     wasted_abandoned_review_usd_mo: Math.round(wastedAbandonedReviewMo),
     revert_thrash_cost_usd_mo: Math.round(revertThrashMo),
     total_monthly_burn_usd: Math.round(totalMonthlyBurn),
     annual_burn_usd: Math.round(annualBurn),
     zombie_merges_per_month: zombieMergesPerMonth,
+    zombie_unmeasured: !zombieMeasured,
     slop_index: slopIndex,
     grade,
     verdict,
@@ -321,11 +441,14 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
  */
 export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {}) {
   const safeMeta = repoMeta && typeof repoMeta === 'object' ? repoMeta : {};
-  const repoFullName = String(safeMeta.full_name || safeMeta.repo || 'local/offline-dataset').trim() || 'local/offline-dataset';
+  const repoFullName = sanitizeText(safeMeta.full_name || safeMeta.repo, 120, 'local/offline-dataset');
   const safePrs = Array.isArray(prs) ? prs.filter((p) => p && typeof p === 'object') : [];
   const assumptions = normalizeAssumptions(options.assumptions);
-  const analyzedAtUtc = typeof options.analyzedAtUtc === 'string' ? options.analyzedAtUtc : new Date().toISOString();
-  const sourceMode = String(options.sourceMode || 'offline_json');
+  const analyzedAtUtc =
+    typeof options.analyzedAtUtc === 'string' && !Number.isNaN(Date.parse(options.analyzedAtUtc))
+      ? options.analyzedAtUtc
+      : new Date().toISOString();
+  const sourceMode = sanitizeText(options.sourceMode, 32, 'offline_json');
 
   const getDetail = (num) => {
     if (!prDetailsMap) return null;
@@ -334,8 +457,8 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
     return null;
   };
 
-  const enriched = safePrs.map((pr, index) => {
-    const number = Math.max(0, Number(pr.number) || index + 1);
+  const enrichedAll = safePrs.map((pr, index) => {
+    const number = Math.max(0, Math.round(Number(pr.number) || index + 1));
     const auth = classifyAuthor(pr, repoFullName);
     const merged = Boolean(pr.merged_at || pr.merged === true);
     const state = String(pr.state || (merged ? 'closed' : 'open')).toLowerCase();
@@ -349,14 +472,7 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
 
     const createdMs = Date.parse(pr.created_at || '');
     const mergedMs = Date.parse(pr.merged_at || '');
-    const updatedMs = Date.parse(pr.updated_at || '');
-    const tsMs = Number.isFinite(mergedMs)
-      ? mergedMs
-      : Number.isFinite(createdMs)
-        ? createdMs
-        : Number.isFinite(updatedMs)
-          ? updatedMs
-          : 0;
+    const authorLogin = sanitizeText(pr.user?.login || pr.author, 80, 'unknown');
 
     const detail = getDetail(number) || (Array.isArray(pr.files) ? { files: pr.files, reviews: pr.reviews } : null);
     let files = [];
@@ -367,52 +483,42 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
       files = detail.files
         .filter((f) => f && typeof f.filename === 'string' && !isNoiseFile(f.filename))
         .map((f) => ({
-          filename: f.filename,
+          filename: sanitizeText(f.filename, 260, ''),
           additions: Math.max(0, Number(f.additions) || 0),
           deletions: Math.max(0, Number(f.deletions) || 0),
           hunks: Array.isArray(f.hunks) ? f.hunks : parseHunkRanges(f.patch),
-        }));
+        }))
+        .filter((f) => Boolean(f.filename));
     }
 
     if (detail && Array.isArray(detail.reviews)) {
-      const humanApprovers = new Set();
-      const botReviewers = new Set();
-      const authorLogin = String(pr.user?.login || pr.author || 'unknown');
-      for (const r of detail.reviews) {
-        if (!r || typeof r !== 'object') continue;
-        const login = String(r.user?.login || r.author || '');
-        if (!login) continue;
-        const isBot = r.user?.type === 'Bot' || BOT_LOGIN_RE.test(login);
-        if (isBot) botReviewers.add(login);
-        else if (String(r.state || '').toUpperCase() === 'APPROVED' && login !== authorLogin) {
-          humanApprovers.add(login);
-        }
-      }
-      humanApprovals = humanApprovers.size;
-      botReviews = botReviewers.size;
-    } else if (typeof pr.human_approvals === 'number') {
-      humanApprovals = Math.max(0, pr.human_approvals);
-      botReviews = Math.max(0, Number(pr.bot_reviews) || 0);
+      const counts = countNetHumanApprovals(detail.reviews, authorLogin);
+      humanApprovals = counts.humanApprovals;
+      botReviews = counts.botReviews;
+    } else if (typeof pr.human_approvals === 'number' && Number.isFinite(pr.human_approvals)) {
+      humanApprovals = Math.max(0, Math.round(pr.human_approvals));
+      botReviews = Math.max(0, Math.round(Number(pr.bot_reviews) || 0));
     }
 
-    const title = String(pr.title || `(PR #${number})`).slice(0, 220);
+    const title = sanitizeText(pr.title, 220, `(PR #${number})`);
 
     return {
       number,
       title,
       url: safeUrl,
-      author: String(pr.user?.login || pr.author || 'unknown'),
-      author_type: String(pr.user?.type || pr.author_type || 'User'),
+      author: authorLogin,
+      author_type: sanitizeText(pr.user?.type || pr.author_type, 32, 'User'),
       agent_class: auth.kind,
       agent_signal: auth.signal,
-      branch: String(pr.head?.ref || pr.branch || ''),
+      branch: sanitizeText(pr.head?.ref || pr.branch, 120, ''),
       state,
       merged,
       closed_unmerged: closedUnmerged,
-      created_at: pr.created_at || null,
-      merged_at: pr.merged_at || null,
-      updated_at: pr.updated_at || null,
-      ts_ms: tsMs,
+      created_at: typeof pr.created_at === 'string' ? pr.created_at : null,
+      merged_at: typeof pr.merged_at === 'string' ? pr.merged_at : null,
+      updated_at: typeof pr.updated_at === 'string' ? pr.updated_at : null,
+      created_ms: Number.isFinite(createdMs) ? createdMs : null,
+      merged_ms: Number.isFinite(mergedMs) ? mergedMs : null,
       is_revert: REVERT_RE.test(title),
       is_fix_like: FIX_TITLE_RE.test(title),
       files,
@@ -421,38 +527,52 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
     };
   });
 
-  // Compute observed sample window in days across valid timestamps
-  const validTimes = enriched
-    .map((p) => Date.parse(p.updated_at || p.created_at || ''))
+  // Separate dependency/mirror bots (Dependabot, Renovate, Copybara, Mergify, etc.)
+  // before computing hunk-overlap thrash, abandon rates, reverts, or burn figures.
+  const depMirrorPrs = enrichedAll.filter((p) => p.agent_class === 'dep_or_mirror_bot');
+  const activePrs = enrichedAll.filter((p) => p.agent_class !== 'dep_or_mirror_bot');
+  const totalFetched = enrichedAll.length;
+  const nonMirrorCount = activePrs.length;
+  const mirrorHeavySample = totalFetched > 0 && depMirrorPrs.length >= totalFetched * 0.5;
+
+  // Compute observed sample window strictly from created_at (fallback merged_at) — NEVER updated_at
+  const windowPool = activePrs.length >= 2 ? activePrs : enrichedAll;
+  const validTimes = windowPool
+    .map((p) => (p.created_ms !== null ? p.created_ms : p.merged_ms))
     .filter((t) => Number.isFinite(t))
     .sort((a, b) => a - b);
 
-  let sampleWindowDays = assumptions.windowDaysFallback;
+  let rawWindowDays = assumptions.windowDaysFallback;
   if (validTimes.length >= 2) {
     const spanDays = (validTimes[validTimes.length - 1] - validTimes[0]) / (24 * 3600 * 1000);
-    sampleWindowDays = clampNum(spanDays, 1, 90, assumptions.windowDaysFallback);
+    rawWindowDays = clampNum(spanDays, 0.1, MAX_WINDOW_DAYS, assumptions.windowDaysFallback);
   }
+  const windowCapped = nonMirrorCount > 0 && rawWindowDays < MIN_EXTRAPOLATION_WINDOW_DAYS;
 
-  // Chronological detailed PRs for 48h hunk-overlap thrashing analysis
-  const detailed = enriched.filter((p) => p.files.length > 0).sort((a, b) => a.ts_ms - b.ts_ms);
+  const detailedAllActive = activePrs.filter((p) => p.files.length > 0);
+  // 48h exact hunk-overlap thrashing: strictly MERGED non-mirror PRs ordered by merged_at
+  const detailedMergedForThrash = detailedAllActive
+    .filter((p) => p.merged && p.merged_ms !== null)
+    .sort((a, b) => a.merged_ms - b.merged_ms || a.number - b.number);
   const WINDOW_MS = 48 * 3600 * 1000;
 
   const hunkOscillations = [];
   const fileTouchCounts = new Map();
   const churnedPrNums = new Set();
 
-  for (const pr of detailed) {
+  for (const pr of detailedAllActive) {
     for (const f of pr.files) {
       fileTouchCounts.set(f.filename, (fileTouchCounts.get(f.filename) || 0) + 1);
     }
   }
 
-  for (let i = 0; i < detailed.length; i++) {
-    const a = detailed[i];
+  for (let i = 0; i < detailedMergedForThrash.length; i++) {
+    const a = detailedMergedForThrash[i];
     const mapA = new Map(a.files.map((f) => [f.filename, f.hunks]));
-    for (let j = i + 1; j < detailed.length; j++) {
-      const b = detailed[j];
-      const dtMs = b.ts_ms - a.ts_ms;
+    for (let j = i + 1; j < detailedMergedForThrash.length; j++) {
+      const b = detailedMergedForThrash[j];
+      if (a.number === b.number) continue;
+      const dtMs = b.merged_ms - a.merged_ms;
       if (dtMs < 0) continue;
       if (dtMs > WINDOW_MS) break;
 
@@ -489,15 +609,15 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
     }
   }
 
-  const totalPrs = enriched.length;
-  const mergedPrs = enriched.filter((p) => p.merged);
-  const closedUnmergedPrs = enriched.filter((p) => p.closed_unmerged);
-  const openPrs = enriched.filter((p) => p.state === 'open');
-  const agentPrs = enriched.filter((p) => isCodingAgentClass(p.agent_class));
-  const depMirrorPrs = enriched.filter((p) => p.agent_class === 'dep_or_mirror_bot');
+  const mergedPrs = activePrs.filter((p) => p.merged);
+  const closedUnmergedPrs = activePrs.filter((p) => p.closed_unmerged);
+  const openPrs = activePrs.filter((p) => p.state === 'open');
+  const agentPrs = activePrs.filter((p) => isCodingAgentClass(p.agent_class));
   const agentMerged = agentPrs.filter((p) => p.merged);
   const agentAbandoned = agentPrs.filter((p) => p.closed_unmerged);
-  const reverts = enriched.filter((p) => p.is_revert);
+  const reverts = activePrs.filter((p) => p.is_revert);
+
+  const observedReworkSet = new Set([...reverts.map((r) => r.number), ...churnedPrNums]);
 
   // Bot login frequency breakdown
   const botCounts = new Map();
@@ -510,23 +630,22 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
     .slice(0, 5)
     .map(([label, count]) => ({ label, count }));
 
-  const detailedMerged = detailed.filter(
-    (p) => p.merged && p.human_approvals !== null && p.agent_class !== 'dep_or_mirror_bot'
-  );
-  const zombieGreenMerged = detailedMerged.filter((p) => p.human_approvals === 0);
-  const agentDetailedMerged = detailedMerged.filter((p) => isCodingAgentClass(p.agent_class));
+  const detailedMergedWithReviews = detailedAllActive.filter((p) => p.merged && p.human_approvals !== null);
+  const zombieGreenMerged = detailedMergedWithReviews.filter((p) => p.human_approvals === 0);
+  const agentDetailedMerged = detailedMergedWithReviews.filter((p) => isCodingAgentClass(p.agent_class));
   const agentZombieGreen = agentDetailedMerged.filter((p) => p.human_approvals === 0);
 
-  const alphaEndogenous = detailed.length > 0 ? round3(churnedPrNums.size / detailed.length) : 0;
+  const alphaEndogenous =
+    detailedMergedForThrash.length > 0 ? round3(churnedPrNums.size / detailedMergedForThrash.length) : 0;
   const decidedAll = mergedPrs.length + closedUnmergedPrs.length;
   const wasteRateAll = decidedAll > 0 ? round3(closedUnmergedPrs.length / decidedAll) : 0;
   const decidedAgent = agentMerged.length + agentAbandoned.length;
   const wasteRateAgent = decidedAgent > 0 ? round3(agentAbandoned.length / decidedAgent) : 0;
 
-  const grossMerged = detailedMerged.length;
-  const revertOrChurnedMerged = detailedMerged.filter((p) => p.is_revert || churnedPrNums.has(p.number)).length;
+  const grossMerged = detailedMergedWithReviews.length;
+  const revertOrChurnedMerged = detailedMergedWithReviews.filter((p) => p.is_revert || churnedPrNums.has(p.number)).length;
   const netEffectiveMerged = Math.max(0, grossMerged - revertOrChurnedMerged);
-  const netRatio = grossMerged > 0 ? round3(netEffectiveMerged / grossMerged) : 1;
+  const netRatio = grossMerged > 0 ? round3(netEffectiveMerged / grossMerged) : null;
 
   const hotspotFiles = [...fileTouchCounts.entries()]
     .filter(([, count]) => count >= 2)
@@ -542,25 +661,32 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
 
   const baseReport = {
     repo: repoFullName,
-    stars: Math.max(0, Number(safeMeta.stargazers_count ?? safeMeta.stars) || 0),
+    stars: Math.max(0, Math.round(Number(safeMeta.stargazers_count ?? safeMeta.stars) || 0)),
     html_url: repoHtmlUrl,
-    description: String(safeMeta.description || '').slice(0, 220),
-    default_branch: String(safeMeta.default_branch || 'main'),
+    description: sanitizeText(safeMeta.description, 220, ''),
+    default_branch: sanitizeText(safeMeta.default_branch, 80, 'main'),
     analyzed_at_utc: analyzedAtUtc,
     source_mode: sourceMode,
     sample: {
-      total_prs_fetched: totalPrs,
-      detailed_prs_with_diffs: detailed.length,
+      total_prs_fetched: totalFetched,
+      non_mirror_prs: nonMirrorCount,
+      excluded_dep_mirror_prs: depMirrorPrs.length,
+      mirror_heavy_sample: mirrorHeavySample,
+      detailed_prs_with_diffs: detailedAllActive.length,
+      detailed_merged_with_diffs: detailedMergedForThrash.length,
       merged_in_sample: mergedPrs.length,
       closed_unmerged_in_sample: closedUnmergedPrs.length,
       open_in_sample: openPrs.length,
-      sample_window_days: round1(sampleWindowDays),
+      raw_window_days: round1(rawWindowDays),
+      sample_window_days: round1(rawWindowDays),
+      window_capped: windowCapped,
+      low_confidence_window: windowCapped,
     },
     agent_footprint: {
       agent_or_bot_prs: agentPrs.length,
-      agent_share_pct: totalPrs > 0 ? round1((agentPrs.length / totalPrs) * 100) : 0,
-      coding_agent_bot_prs: enriched.filter((p) => p.agent_class === 'coding_agent_bot').length,
-      ai_attributed_prs: enriched.filter((p) => p.agent_class === 'ai_agent_signal').length,
+      agent_share_pct: nonMirrorCount > 0 ? round1((agentPrs.length / nonMirrorCount) * 100) : 0,
+      coding_agent_bot_prs: activePrs.filter((p) => p.agent_class === 'coding_agent_bot').length,
+      ai_attributed_prs: activePrs.filter((p) => p.agent_class === 'ai_agent_signal').length,
       dep_or_mirror_bot_prs: depMirrorPrs.length,
       agent_merged: agentMerged.length,
       agent_closed_unmerged: agentAbandoned.length,
@@ -580,10 +706,14 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
       oscillation_pairs_48h: hunkOscillations.length,
       exact_hunk_overlap_pairs_48h: hunkOscillations.length,
       churned_pr_count: churnedPrNums.size,
+      observed_rework_prs: observedReworkSet.size,
       endogenous_churn_alpha: alphaEndogenous,
       zombie_green_unreviewed_merged: zombieGreenMerged.length,
-      zombie_green_sample_size: detailedMerged.length,
-      zombie_green_pct: detailedMerged.length > 0 ? round1((zombieGreenMerged.length / detailedMerged.length) * 100) : 0,
+      zombie_green_sample_size: detailedMergedWithReviews.length,
+      zombie_green_pct:
+        detailedMergedWithReviews.length > 0
+          ? round1((zombieGreenMerged.length / detailedMergedWithReviews.length) * 100)
+          : null,
       agent_zombie_green_count: agentZombieGreen.length,
       agent_zombie_green_sample: agentDetailedMerged.length,
       gross_merged_detailed: grossMerged,
@@ -606,10 +736,156 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
   return baseReport;
 }
 
+function sanitizePrebuiltReport(raw, assumptions) {
+  const safeRepo = sanitizeText(raw.repo, 120, 'local/offline-dataset');
+  const s = raw.sample && typeof raw.sample === 'object' ? raw.sample : {};
+  const a = raw.agent_footprint && typeof raw.agent_footprint === 'object' ? raw.agent_footprint : {};
+  const fo = raw.forensics && typeof raw.forensics === 'object' ? raw.forensics : {};
+
+  const totalFetched = Math.max(0, Math.round(Number(s.total_prs_fetched) || 0));
+  const excludedMirrors = Math.max(0, Math.round(Number(s.excluded_dep_mirror_prs ?? a.dep_or_mirror_bot_prs) || 0));
+  const nonMirrorPrs =
+    s.non_mirror_prs !== undefined && s.non_mirror_prs !== null
+      ? Math.max(0, Math.round(Number(s.non_mirror_prs) || 0))
+      : Math.max(0, totalFetched - excludedMirrors);
+  const rawWindow = Number.isFinite(Number(s.raw_window_days ?? s.sample_window_days))
+    ? clampNum(s.raw_window_days ?? s.sample_window_days, 0.1, MAX_WINDOW_DAYS, assumptions.windowDaysFallback)
+    : assumptions.windowDaysFallback;
+  const zombieSample = Math.max(0, Math.round(Number(fo.zombie_green_sample_size) || 0));
+  const zombiePct =
+    zombieSample > 0 && fo.zombie_green_pct !== null && fo.zombie_green_pct !== undefined
+      ? clampNum(fo.zombie_green_pct, 0, 100, 0)
+      : null;
+
+  const clean = {
+    repo: safeRepo,
+    stars: Math.max(0, Math.round(Number(raw.stars) || 0)),
+    html_url: isSafeGitHubUrl(raw.html_url) ? raw.html_url : '',
+    description: sanitizeText(raw.description, 220, ''),
+    default_branch: sanitizeText(raw.default_branch, 80, 'main'),
+    analyzed_at_utc:
+      typeof raw.analyzed_at_utc === 'string' && !Number.isNaN(Date.parse(raw.analyzed_at_utc))
+        ? raw.analyzed_at_utc
+        : new Date().toISOString(),
+    source_mode: 'offline_json',
+    sample: {
+      total_prs_fetched: totalFetched,
+      non_mirror_prs: nonMirrorPrs,
+      excluded_dep_mirror_prs: excludedMirrors,
+      mirror_heavy_sample: Boolean(s.mirror_heavy_sample) || (totalFetched > 0 && excludedMirrors >= totalFetched * 0.5),
+      detailed_prs_with_diffs: Math.max(0, Math.round(Number(s.detailed_prs_with_diffs) || 0)),
+      detailed_merged_with_diffs: Math.max(0, Math.round(Number(s.detailed_merged_with_diffs ?? zombieSample) || 0)),
+      merged_in_sample: Math.max(0, Math.round(Number(s.merged_in_sample) || 0)),
+      closed_unmerged_in_sample: Math.max(0, Math.round(Number(s.closed_unmerged_in_sample) || 0)),
+      open_in_sample: Math.max(0, Math.round(Number(s.open_in_sample) || 0)),
+      raw_window_days: round1(rawWindow),
+      sample_window_days: round1(rawWindow),
+      window_capped: nonMirrorPrs > 0 && rawWindow < MIN_EXTRAPOLATION_WINDOW_DAYS,
+      low_confidence_window: nonMirrorPrs > 0 && rawWindow < MIN_EXTRAPOLATION_WINDOW_DAYS,
+    },
+    agent_footprint: {
+      agent_or_bot_prs: Math.max(0, Math.round(Number(a.agent_or_bot_prs) || 0)),
+      agent_share_pct: clampNum(a.agent_share_pct, 0, 100, 0),
+      coding_agent_bot_prs: Math.max(0, Math.round(Number(a.coding_agent_bot_prs) || 0)),
+      ai_attributed_prs: Math.max(0, Math.round(Number(a.ai_attributed_prs) || 0)),
+      dep_or_mirror_bot_prs: excludedMirrors,
+      agent_merged: Math.max(0, Math.round(Number(a.agent_merged) || 0)),
+      agent_closed_unmerged: Math.max(0, Math.round(Number(a.agent_closed_unmerged) || 0)),
+      agent_abandon_rate: clampNum(a.agent_abandon_rate, 0, 1, 0),
+      overall_abandon_rate: clampNum(a.overall_abandon_rate, 0, 1, 0),
+      top_bot_logins: Array.isArray(a.top_bot_logins)
+        ? a.top_bot_logins.slice(0, 5).map((item) => ({
+            label: sanitizeText(item?.label, 80, 'bot'),
+            count: Math.max(0, Math.round(Number(item?.count) || 0)),
+          }))
+        : [],
+    },
+    forensics: {
+      explicit_reverts: Math.max(0, Math.round(Number(fo.explicit_reverts) || 0)),
+      revert_prs: Array.isArray(fo.revert_prs)
+        ? fo.revert_prs.slice(0, 8).map((r) => ({
+            number: Math.max(0, Math.round(Number(r?.number) || 0)),
+            title: sanitizeText(r?.title, 220, ''),
+            author: sanitizeText(r?.author, 80, 'unknown'),
+            url: isSafeGitHubUrl(r?.url) ? r.url : '',
+            merged: Boolean(r?.merged),
+          }))
+        : [],
+      oscillation_pairs_48h: Math.max(
+        0,
+        Math.round(Number(fo.oscillation_pairs_48h ?? fo.exact_hunk_overlap_pairs_48h) || 0)
+      ),
+      exact_hunk_overlap_pairs_48h: Math.max(0, Math.round(Number(fo.exact_hunk_overlap_pairs_48h) || 0)),
+      churned_pr_count: Math.max(0, Math.round(Number(fo.churned_pr_count) || 0)),
+      observed_rework_prs: Math.max(
+        0,
+        Math.round(Number(fo.observed_rework_prs ?? Math.max(Number(fo.explicit_reverts) || 0, Number(fo.churned_pr_count) || 0)) || 0)
+      ),
+      endogenous_churn_alpha: clampNum(fo.endogenous_churn_alpha, 0, 1, 0),
+      zombie_green_unreviewed_merged: Math.max(0, Math.round(Number(fo.zombie_green_unreviewed_merged) || 0)),
+      zombie_green_sample_size: zombieSample,
+      zombie_green_pct: zombiePct,
+      agent_zombie_green_count: Math.max(0, Math.round(Number(fo.agent_zombie_green_count) || 0)),
+      agent_zombie_green_sample: Math.max(0, Math.round(Number(fo.agent_zombie_green_sample) || 0)),
+      gross_merged_detailed: Math.max(0, Math.round(Number(fo.gross_merged_detailed) || 0)),
+      net_effective_merged: Math.max(0, Math.round(Number(fo.net_effective_merged) || 0)),
+      net_to_gross_ratio:
+        fo.net_to_gross_ratio !== null && fo.net_to_gross_ratio !== undefined && Number.isFinite(Number(fo.net_to_gross_ratio))
+          ? clampNum(fo.net_to_gross_ratio, 0, 1, 1)
+          : null,
+    },
+    thrashing_file_hotspots: Array.isArray(raw.thrashing_file_hotspots)
+      ? raw.thrashing_file_hotspots
+          .slice(0, 8)
+          .map((h) => ({
+            file: sanitizeText(h?.file, 260, ''),
+            touches: Math.max(0, Math.round(Number(h?.touches) || 0)),
+          }))
+          .filter((h) => Boolean(h.file))
+      : [],
+    top_hunk_oscillations: Array.isArray(raw.top_hunk_oscillations)
+      ? raw.top_hunk_oscillations.slice(0, 8).map((p) => ({
+          pr_a: Math.max(0, Math.round(Number(p?.pr_a) || 0)),
+          pr_b: Math.max(0, Math.round(Number(p?.pr_b) || 0)),
+          url_a: isSafeGitHubUrl(p?.url_a) ? p.url_a : '',
+          url_b: isSafeGitHubUrl(p?.url_b) ? p.url_b : '',
+          title_a: sanitizeText(p?.title_a, 220, ''),
+          title_b: sanitizeText(p?.title_b, 220, ''),
+          author_a: sanitizeText(p?.author_a, 80, 'unknown'),
+          author_b: sanitizeText(p?.author_b, 80, 'unknown'),
+          same_author: Boolean(p?.same_author),
+          involves_agent: Boolean(p?.involves_agent),
+          dt_hours: Math.max(0, round2(Number(p?.dt_hours) || 0)),
+          hunk_overlap: Boolean(p?.hunk_overlap),
+          overlapping_files: Array.isArray(p?.overlapping_files)
+            ? p.overlapping_files.slice(0, 5).map((f) => ({
+                file: sanitizeText(f?.file, 260, ''),
+                hunk_overlap: Boolean(f?.hunk_overlap),
+              }))
+            : [],
+        }))
+      : [],
+    abandoned_agent_prs: Array.isArray(raw.abandoned_agent_prs)
+      ? raw.abandoned_agent_prs.slice(0, 8).map((p) => ({
+          number: Math.max(0, Math.round(Number(p?.number) || 0)),
+          title: sanitizeText(p?.title, 220, ''),
+          author: sanitizeText(p?.author, 80, 'unknown'),
+          url: isSafeGitHubUrl(p?.url) ? p.url : '',
+          signal: sanitizeText(p?.signal, 80, ''),
+          created_at: typeof p?.created_at === 'string' ? sanitizeText(p.created_at, 40, '') : null,
+        }))
+      : [],
+  };
+
+  clean.burn = computeBurnEstimate(clean, assumptions);
+  return clean;
+}
+
 /**
- * Normalizes various offline JSON formats into a PRBurn report without any network calls.
+ * Normalizes various offline JSON formats into a sanitized PRBurn report without any network calls.
  */
-export function parseOfflinePayload(rawInput, assumptions = DEFAULT_COST_ASSUMPTIONS) {
+export function parseOfflinePayload(rawInput, rawAssumptions = DEFAULT_COST_ASSUMPTIONS) {
+  const assumptions = normalizeAssumptions(rawAssumptions);
   let parsed = rawInput;
   if (typeof rawInput === 'string') {
     const trimmed = rawInput.trim();
@@ -624,23 +900,14 @@ export function parseOfflinePayload(rawInput, assumptions = DEFAULT_COST_ASSUMPT
     throw new Error('JSON must be an array of GitHub pull requests or an object containing a prs/pulls array.');
   }
 
-  // Case 1: Already a PRBurn report object
+  // Case 1: Already a PRBurn report object -> strict allowlist sanitization
   if (typeof parsed.repo === 'string' && parsed.sample && parsed.forensics && parsed.agent_footprint) {
-    return {
-      ...parsed,
-      source_mode: 'offline_json',
-      burn: computeBurnEstimate(parsed, assumptions),
-    };
+    return sanitizePrebuiltReport(parsed, assumptions);
   }
 
-  // Case 2: PRBurn benchmarks bundle -> analyze first repo
+  // Case 2: PRBurn benchmarks bundle -> sanitize first repo
   if (Array.isArray(parsed.repos) && parsed.repos.length > 0 && parsed.repos[0]?.forensics) {
-    const first = parsed.repos[0];
-    return {
-      ...first,
-      source_mode: 'offline_json',
-      burn: computeBurnEstimate(first, assumptions),
-    };
+    return sanitizePrebuiltReport(parsed.repos[0], assumptions);
   }
 
   // Case 3: Raw array of GitHub PR objects
@@ -766,26 +1033,20 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
   onProgress(`Fetching repository metadata for ${check.slug}...`);
   const repoMeta = await ghGet(`repos/${check.owner}/${check.repo}`);
 
-  onProgress(`Fetching latest ${prLimit} pull requests...`);
+  onProgress(`Fetching latest ${prLimit} decided pull requests...`);
   const prs = await ghGet(
-    `repos/${check.owner}/${check.repo}/pulls?state=all&sort=updated&direction=desc&per_page=${prLimit}`
+    `repos/${check.owner}/${check.repo}/pulls?state=closed&sort=created&direction=desc&per_page=${prLimit}`
   );
 
   const prArray = Array.isArray(prs) ? prs : [];
-  // Prioritize AI/bot PRs, reverts, and merged PRs for diff + review inspection
+  // Exclude dep/mirror bots from detail budget; prioritize merged PRs (AI/reverts first) for 48h hunk-thrash & Zombie-Green
+  const nonMirrorPrs = prArray.filter((p) => classifyAuthor(p, check.slug).kind !== 'dep_or_mirror_bot');
   const prioritized = [
-    ...prArray.filter((p) => {
-      const cls = classifyAuthor(p, check.slug).kind;
-      return cls !== 'human_or_untagged' || REVERT_RE.test(p.title || '');
-    }),
-    ...prArray.filter((p) => {
-      const cls = classifyAuthor(p, check.slug).kind;
-      return cls === 'human_or_untagged' && !REVERT_RE.test(p.title || '') && Boolean(p.merged_at);
-    }),
-    ...prArray.filter((p) => {
-      const cls = classifyAuthor(p, check.slug).kind;
-      return cls === 'human_or_untagged' && !REVERT_RE.test(p.title || '') && !p.merged_at;
-    }),
+    ...nonMirrorPrs.filter(
+      (p) => Boolean(p.merged_at) && (isCodingAgentClass(classifyAuthor(p, check.slug).kind) || REVERT_RE.test(p.title || ''))
+    ),
+    ...nonMirrorPrs.filter((p) => Boolean(p.merged_at)),
+    ...nonMirrorPrs.filter((p) => !p.merged_at),
   ];
 
   // Deduplicate by PR number and cap to detailLimit
@@ -807,7 +1068,7 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     try {
       const [files, reviews] = await Promise.all([
         ghGet(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/files?per_page=100`),
-        ghGet(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/reviews?per_page=50`),
+        ghGet(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/reviews?per_page=100`),
       ]);
       detailsMap[pr.number] = {
         files: Array.isArray(files) ? files : [],

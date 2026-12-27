@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
@@ -11,6 +11,5 @@
 /offers.json
   Cache-Control: public, max-age=300
 
-/api/*
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: no-referrer
+# Note: Cloudflare Pages _headers applies only to static assets.
+# All /api/* Pages Functions security headers and method checks are enforced by functions/_middleware.js.

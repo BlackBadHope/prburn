@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { onRequestGet as healthGet } from '../functions/api/health.js';
 import { onRequestGet as badgeGet } from '../functions/api/badge.js';
 import { onRequestGet as shareGet } from '../functions/api/share.js';
+import { onRequest as middlewareOnRequest } from '../functions/_middleware.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -58,6 +59,8 @@ test('public/_headers enforces strict CSP and security headers', () => {
   assert.match(headersText, /object-src 'none'/);
   assert.match(headersText, /base-uri 'none'/);
   assert.match(headersText, /frame-ancestors 'none'/);
+  assert.match(headersText, /form-action 'self'/);
+  assert.match(headersText, /upgrade-insecure-requests/);
   assert.match(headersText, /X-Content-Type-Options: nosniff/);
   assert.match(headersText, /Referrer-Policy: no-referrer/);
   assert.match(headersText, /Strict-Transport-Security: max-age=63072000; includeSubDomains; preload/);
@@ -84,7 +87,7 @@ test('public/benchmarks.json contains real, schema-valid empirical PR data acros
   assert.equal(fs.existsSync(benchPath), true, 'benchmarks.json must be generated before tests pass');
   const data = JSON.parse(fs.readFileSync(benchPath, 'utf8'));
 
-  assert.equal(data.schema_version, '1.0.0');
+  assert.equal(data.schema_version, '1.1.0');
   assert.match(data.generated_at_utc, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
   assert.ok(Array.isArray(data.repos) && data.repos.length >= 6, 'Expected at least 6 benchmarked repos');
   assert.ok(data.aggregate.total_prs_analyzed >= 300, 'Expected >= 300 real PRs analyzed');
@@ -93,7 +96,8 @@ test('public/benchmarks.json contains real, schema-valid empirical PR data acros
     assert.match(r.repo, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
     assert.ok(r.stars > 1000, `Expected flagship repo stars > 1000 for ${r.repo}`);
     assert.ok(r.sample.total_prs_fetched >= 20, `Expected >=20 PRs for ${r.repo}`);
-    assert.ok(r.burn.slop_index >= 0 && r.burn.slop_index <= 100);
+    assert.ok(r.burn.slop_index === null || (r.burn.slop_index >= 0 && r.burn.slop_index <= 100));
+    assert.ok(r.burn.monthly_scale_factor <= 4.29, `Sub-7d extrapolation must be capped for ${r.repo}`);
     assert.ok(r.html_url.startsWith('https://github.com/'));
     for (const rev of r.forensics.revert_prs) {
       assert.ok(rev.url.startsWith('https://github.com/'), `Revert URL must be real GitHub URL: ${rev.url}`);
@@ -126,13 +130,53 @@ test('Cloudflare Function /api/badge and /api/share render safe SVG/JSON and rej
   assert.equal(svg.includes('<script'), false);
 
   const shareJsonRes = await shareGet({
-    request: new Request('https://prburn.pages.dev/api/share?repo=cline/cline&slop=61&burn=3400'),
+    request: new Request('https://evil-proxy.invalid/api/share?repo=cline/cline&slop=61&burn=3400'),
+    env: {},
   });
   assert.equal(shareJsonRes.status, 200);
   const shareBody = await shareJsonRes.json();
   assert.equal(shareBody.ok, true);
   assert.equal(shareBody.grade, 'D');
-  assert.match(shareBody.badge_markdown, /!\[PRBurn cline\/cline\]/);
+  assert.match(shareBody.badge_markdown, /!\[PRBurn cline\/cline\]\(https:\/\/prburn\.pages\.dev\/api\/badge/);
+  assert.equal(shareBody.badge_markdown.includes('evil-proxy.invalid'), false, 'Share endpoint must not reflect untrusted Host');
+
+  // Middleware must reject non-GET/HEAD on /api/* with 405 and enforce security headers on GET
+  const postRes = await middlewareOnRequest({
+    request: new Request('https://prburn.pages.dev/api/health', { method: 'POST' }),
+    next: async () => new Response('should-not-run'),
+  });
+  assert.equal(postRes.status, 405);
+  assert.equal(postRes.headers.get('allow'), 'GET, HEAD');
+  assert.equal(postRes.headers.get('x-frame-options'), 'DENY');
+
+  const getWrapped = await middlewareOnRequest({
+    request: new Request('https://prburn.pages.dev/api/health', { method: 'GET' }),
+    next: async () => new Response('{"ok":true}', { status: 200 }),
+  });
+  assert.equal(getWrapped.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(getWrapped.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(getWrapped.headers.get('x-frame-options'), 'DENY');
+
+  // Scientific notation / whitespace smuggling must be rejected by strict decimal regex
+  for (const smuggled of [
+    'https://prburn.pages.dev/api/badge?repo=openai/codex&slop=1e1&burn=100',
+    'https://prburn.pages.dev/api/badge?repo=openai/codex&slop=+50&burn=100',
+    'https://prburn.pages.dev/api/badge?repo=openai/codex&slop=%2020%20&burn=100',
+    'https://prburn.pages.dev/api/badge?repo=openai/codex&slop=20&burn=1e3',
+  ]) {
+    const r = await badgeGet({ request: new Request(smuggled) });
+    assert.equal(r.status, 400, `Expected 400 for smuggled numeric query: ${smuggled}`);
+  }
+
+  // Long valid repo name must render cleanly truncated inside SVG without exceeding 16 KB
+  const longSlug = `${'x'.repeat(60)}/${'y'.repeat(60)}`;
+  const longRes = await badgeGet({
+    request: new Request(`https://prburn.pages.dev/api/badge?repo=${encodeURIComponent(longSlug)}&slop=33&burn=1200`),
+  });
+  assert.equal(longRes.status, 200);
+  const longSvg = await longRes.text();
+  assert.match(longSvg, /…<\/text>/);
+  assert.match(longSvg, new RegExp(`<title>PRBurn · ${longSlug}:`));
 
   const hostileUrls = [
     // SSRF / arbitrary URL attempts

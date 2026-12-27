@@ -325,6 +325,21 @@ body {
   font-size: 1.7rem;
 }
 
+.telemetry-sub {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.76rem;
+  color: var(--ink-on-dark-muted);
+}
+
+.cell-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
 .telemetry-foot {
   margin: 14px 0 0;
   font-size: 0.82rem;

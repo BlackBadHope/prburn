@@ -1,12 +1,18 @@
 /**
  * Cloudflare Pages Function: GET /api/share?repo=owner/repo&slop=43&burn=1240[&format=svg]
  * Stateless share metadata validator (returns JSON summary or SVG badge when format=svg).
- * Zero outbound requests (zero SSRF), strict regex, numeric bounds, <= 16 KB cap.
+ * Zero outbound requests (zero SSRF), strict regex, canonical pinned origin, <= 16 KB cap.
  */
 
-import { validateBadgeQuery, renderStatelessBadgeSvg, buildSvgResponse, jsonError } from '../_badge_core.js';
+import {
+  validateBadgeQuery,
+  renderStatelessBadgeSvg,
+  buildSvgResponse,
+  resolveCanonicalOrigin,
+  jsonError,
+} from '../_badge_core.js';
 
-export async function onRequestGet({ request }) {
+export async function onRequestGet({ request, env }) {
   const checked = validateBadgeQuery(request.url);
   if (!checked.ok) {
     return jsonError(checked.status, checked.code, checked.message);
@@ -21,7 +27,7 @@ export async function onRequestGet({ request }) {
     }
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = resolveCanonicalOrigin(request.url, env);
   const badgePath = `/api/badge?repo=${encodeURIComponent(checked.repo)}&slop=${checked.slop}&burn=${checked.burn}`;
   const badgeUrl = `${origin}${badgePath}`;
 
@@ -42,6 +48,7 @@ export async function onRequestGet({ request }) {
         'Cache-Control': 'public, max-age=300',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY',
       },
     }
   );

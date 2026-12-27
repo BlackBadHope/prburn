@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
  * PRBurn — Fresh Empirical Benchmark Collector (Build-Time Only)
- * Uses authenticated `gh api` locally to collect 100% real, live-verified PR forensics
- * across 8 active flagship AI-coding repositories, analyzed through the exact same
- * `public/analyzer.js` engine used in the browser.
+ * Uses authenticated `gh api` locally to collect 100% real, live-verified decided PR forensics
+ * (`state=closed&sort=created&direction=desc`) across 8 active flagship AI-coding repositories,
+ * analyzed through the exact same `public/analyzer.js` engine used in the browser.
  *
  * Usage:
- *   node scripts/collect_benchmarks.mjs [--prs 60] [--detail 25]
+ *   node scripts/collect_benchmarks.mjs [--prs 100] [--detail 25]
  */
 
 import { execFile } from 'node:child_process';
@@ -14,7 +14,14 @@ import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { analyzePrDataset, ANALYZER_VERSION, DEFAULT_COST_ASSUMPTIONS } from '../public/analyzer.js';
+import {
+  ANALYZER_VERSION,
+  DEFAULT_COST_ASSUMPTIONS,
+  MIN_EXTRAPOLATION_WINDOW_DAYS,
+  analyzePrDataset,
+  classifyAuthor,
+  isCodingAgentClass,
+} from '../public/analyzer.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -30,6 +37,8 @@ const DEFAULT_REPOS = [
   'Aider-AI/aider',
   'continuedev/continue',
 ];
+
+const REVERT_RE = /(^revert\b|\brevert(?:s|ed|ing)?\s+["'#\(]|\brevert\s+pr\b|\brollback\b|\bback\s*out\b)/i;
 
 async function ghApiJson(endpoint) {
   const { stdout } = await execFileAsync('gh', ['api', endpoint], {
@@ -51,21 +60,23 @@ async function runWithPool(items, concurrency, fn) {
   return results;
 }
 
-const REVERT_RE = /(^revert\b|\brevert\s+["'#]|\brollback\b|\bback\s*out\b)/i;
-const BOT_HINT_RE = /(\[bot\]$|-bot$|copilot|devin|claude|codex|cursor|coderabbit|openhands|aider)/i;
-
 async function collectRepo(repoSlug, { prLimit, detailLimit }) {
-  console.error(`[PRBurn] Collecting ${repoSlug} (prs=${prLimit}, detail=${detailLimit})...`);
+  console.error(`[PRBurn] Collecting ${repoSlug} (closed prs=${prLimit}, detail=${detailLimit})...`);
   const repoMeta = await ghApiJson(`repos/${repoSlug}`);
   const prs = await ghApiJson(
-    `repos/${repoSlug}/pulls?state=all&sort=updated&direction=desc&per_page=${Math.min(100, prLimit)}`
+    `repos/${repoSlug}/pulls?state=closed&sort=created&direction=desc&per_page=${Math.min(100, prLimit)}`
   );
 
-  // Prioritize bot/AI/revert PRs and merged PRs for diff & review forensics
+  // Exclude dependency/mirror bots (Dependabot, Renovate, Copybara, etc.) from detail diff budget
+  const nonMirrorPrs = prs.filter((p) => classifyAuthor(p, repoSlug).kind !== 'dep_or_mirror_bot');
+
+  // Prioritize merged PRs (coding-agent/revert first, then other merged PRs) for 48h hunk-thrash & Zombie-Green
   const prioritized = [
-    ...prs.filter((p) => p.user?.type === 'Bot' || BOT_HINT_RE.test(p.user?.login || '') || REVERT_RE.test(p.title || '')),
-    ...prs.filter((p) => Boolean(p.merged_at)),
-    ...prs.filter((p) => !p.merged_at),
+    ...nonMirrorPrs.filter(
+      (p) => Boolean(p.merged_at) && (isCodingAgentClass(classifyAuthor(p, repoSlug).kind) || REVERT_RE.test(p.title || ''))
+    ),
+    ...nonMirrorPrs.filter((p) => Boolean(p.merged_at)),
+    ...nonMirrorPrs.filter((p) => !p.merged_at),
   ];
 
   const seen = new Set();
@@ -82,7 +93,7 @@ async function collectRepo(repoSlug, { prLimit, detailLimit }) {
     try {
       const [files, reviews] = await Promise.all([
         ghApiJson(`repos/${repoSlug}/pulls/${pr.number}/files?per_page=100`),
-        ghApiJson(`repos/${repoSlug}/pulls/${pr.number}/reviews?per_page=50`),
+        ghApiJson(`repos/${repoSlug}/pulls/${pr.number}/reviews?per_page=100`),
       ]);
       detailsMap[pr.number] = {
         files: Array.isArray(files) ? files : [],
@@ -113,24 +124,40 @@ async function main() {
     try {
       const report = await collectRepo(repo, { prLimit, detailLimit });
       reports.push(report);
+      const zombieDisp =
+        report.forensics.zombie_green_pct === null
+          ? 'N/A(0)'
+          : `${report.forensics.zombie_green_pct}%`;
+      const slopDisp =
+        report.burn.slop_index === null ? 'N/A' : `${report.burn.slop_index}/100 (${report.burn.grade})`;
       console.log(
-        `${report.repo} (${report.stars.toLocaleString('en-US')} stars) | PRs=${report.sample.total_prs_fetched} | ` +
+        `${report.repo} (${report.stars.toLocaleString('en-US')} stars) | ` +
+        `PRs=${report.sample.non_mirror_prs}/${report.sample.total_prs_fetched} (${report.sample.raw_window_days}d${report.burn.window_capped ? ' CAPPED' : ''}) | ` +
         `AI/Bot=${report.agent_footprint.agent_share_pct}% | Reverts=${report.forensics.explicit_reverts} | ` +
-        `Hunk48h=${report.forensics.exact_hunk_overlap_pairs_48h} | Zombie=${report.forensics.zombie_green_pct}% | ` +
-        `Slop=${report.burn.slop_index}/100 (${report.burn.grade}) | Burn=$${report.burn.total_monthly_burn_usd}/mo`
+        `Hunk48h=${report.forensics.exact_hunk_overlap_pairs_48h} | Zombie=${zombieDisp} | ` +
+        `Slop=${slopDisp} | Obs=$${report.burn.observed_sample_burn_usd} | BurnMo=$${report.burn.total_monthly_burn_usd}/mo`
       );
     } catch (err) {
       console.error(`[PRBurn] FAILED ${repo}: ${err.message}`);
     }
   }
 
-  // Sort by Slop Index descending, then monthly burn descending
-  reports.sort((a, b) => b.burn.slop_index - a.burn.slop_index || b.burn.total_monthly_burn_usd - a.burn.total_monthly_burn_usd);
+  // Sort scored repos by Slop Index desc then monthly burn desc; N/A (mirror-only) repos at bottom
+  reports.sort((a, b) => {
+    const sa = a.burn.slop_index === null ? -1 : a.burn.slop_index;
+    const sb = b.burn.slop_index === null ? -1 : b.burn.slop_index;
+    return sb - sa || b.burn.total_monthly_burn_usd - a.burn.total_monthly_burn_usd;
+  });
 
+  const scoredReports = reports.filter((r) => r.burn.slop_index !== null);
   const generatedAtUtc = new Date().toISOString();
   const aggregate = {
     repos_benchmarked: reports.length,
+    repos_scored: scoredReports.length,
+    repos_with_capped_window: reports.filter((r) => r.burn.window_capped).length,
     total_prs_analyzed: reports.reduce((acc, r) => acc + r.sample.total_prs_fetched, 0),
+    total_non_mirror_prs: reports.reduce((acc, r) => acc + r.sample.non_mirror_prs, 0),
+    total_excluded_mirror_prs: reports.reduce((acc, r) => acc + r.sample.excluded_dep_mirror_prs, 0),
     total_detailed_diffs: reports.reduce((acc, r) => acc + r.sample.detailed_prs_with_diffs, 0),
     total_agent_or_bot_prs: reports.reduce((acc, r) => acc + r.agent_footprint.agent_or_bot_prs, 0),
     total_closed_unmerged: reports.reduce((acc, r) => acc + r.sample.closed_unmerged_in_sample, 0),
@@ -138,24 +165,31 @@ async function main() {
     total_hunk_oscillations_48h: reports.reduce((acc, r) => acc + r.forensics.exact_hunk_overlap_pairs_48h, 0),
     total_zombie_green_merges: reports.reduce((acc, r) => acc + r.forensics.zombie_green_unreviewed_merged, 0),
     total_zombie_sample: reports.reduce((acc, r) => acc + r.forensics.zombie_green_sample_size, 0),
+    aggregate_observed_sample_burn_usd: reports.reduce((acc, r) => acc + r.burn.observed_sample_burn_usd, 0),
     aggregate_monthly_burn_usd: reports.reduce((acc, r) => acc + r.burn.total_monthly_burn_usd, 0),
-    avg_slop_index: reports.length > 0
-      ? Math.round(reports.reduce((acc, r) => acc + r.burn.slop_index, 0) / reports.length)
-      : 0,
+    avg_slop_index:
+      scoredReports.length > 0
+        ? Math.round(scoredReports.reduce((acc, r) => acc + r.burn.slop_index, 0) / scoredReports.length)
+        : 0,
   };
 
   const payload = {
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     analyzer_version: ANALYZER_VERSION,
     generated_at_utc: generatedAtUtc,
     methodology: {
+      query_cohort: 'state=closed&sort=created&direction=desc',
       prs_per_repo_target: prLimit,
       detailed_diffs_per_repo_target: detailLimit,
       hunk_overlap_window_hours: 48,
+      hunk_overlap_cohort: 'merged non-mirror PRs ordered by merged_at',
       hunk_proximity_lines: 5,
       dep_mirror_bots_excluded: true,
       noise_lockfiles_excluded: true,
-      zombie_green_definition: 'Merged PR with 0 non-author human APPROVED reviews (excluding dependency/mirror bots)',
+      subsample_extrapolation: 'none (exact observed Set union of reverts and 48h hunk-churned PRs)',
+      monthly_extrapolation_floor_days: MIN_EXTRAPOLATION_WINDOW_DAYS,
+      zombie_green_definition:
+        'Merged non-mirror PR whose latest decisive review state from every non-author human reviewer is not APPROVED',
       default_cost_assumptions: DEFAULT_COST_ASSUMPTIONS,
     },
     aggregate,
@@ -166,13 +200,12 @@ async function main() {
   fs.mkdirSync(path.dirname(outJsonPath), { recursive: true });
   fs.writeFileSync(outJsonPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
 
-  // Also emit edge-safe metadata module for Cloudflare Pages Function `functions/api/health.js`
   const metaModulePath = path.join(PROJECT_ROOT, 'functions', '_meta.js');
   fs.mkdirSync(path.dirname(metaModulePath), { recursive: true });
   const metaSource = `// Auto-generated by scripts/collect_benchmarks.mjs — edge-safe metadata
 export const BENCHMARK_META = Object.freeze({
   app: 'prburn',
-  version: '1.0.0',
+  version: '${ANALYZER_VERSION}',
   benchmark_repos: ${aggregate.repos_benchmarked},
   total_prs_analyzed: ${aggregate.total_prs_analyzed},
   generated_at_utc: ${JSON.stringify(generatedAtUtc)},

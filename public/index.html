@@ -8,8 +8,14 @@
   <meta property="og:title" content="PRBurn — Live AI-PR Slop, CI Burn &amp; Agent Guardrail Auditor">
   <meta property="og:description" content="Empirical PR forensics across flagship AI coding repos plus instant client-side GitHub X-Ray and drop-in CI killswitches.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="/og-card.svg">
+  <meta property="og:url" content="https://prburn.pages.dev/">
+  <meta property="og:image" content="https://prburn.pages.dev/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PRBurn — Live AI-PR Slop, CI Burn and Agent Guardrail Auditor">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://prburn.pages.dev/og-card.png">
+  <link rel="canonical" href="https://prburn.pages.dev/">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -62,9 +68,13 @@
             <div class="telemetry-cell"><dt>Real PRs Audited</dt><dd id="agg-prs" class="num">—</dd></div>
             <div class="telemetry-cell"><dt>Closed-Unmerged Waste</dt><dd id="agg-abandoned" class="num num-alert">—</dd></div>
             <div class="telemetry-cell"><dt>48h Hunk Thrash Pairs</dt><dd id="agg-thrash" class="num num-warn">—</dd></div>
-            <div class="telemetry-cell telemetry-cell-wide"><dt>Estimated Aggregate Burn (8 Repos)</dt><dd id="agg-burn" class="num num-burn">—</dd></div>
+            <div class="telemetry-cell telemetry-cell-wide">
+              <dt id="agg-burn-label">Bounded Monthly Burn (Flagship Cohort)</dt>
+              <dd id="agg-burn" class="num num-burn">—</dd>
+              <span id="agg-observed-note" class="telemetry-sub mono-meta">Observed unscaled sample waste loading…</span>
+            </div>
           </dl>
-          <p class="telemetry-foot">Every figure links directly to real GitHub PRs. Dependency/mirror bots and lockfiles are excluded.</p>
+          <p class="telemetry-foot">Every figure links directly to decided GitHub PRs. Dependency/mirror bots and lockfiles are excluded; sub-7d windows are capped at 4.3×.</p>
         </aside>
       </div>
     </section>
@@ -104,11 +114,11 @@
             <label class="sr-only" for="leaderboard-filter">Filter repositories</label>
             <input id="leaderboard-filter" class="input-field input-compact" type="search" placeholder="Filter repo name…" autocomplete="off">
             <div class="sort-bar" role="group" aria-label="Sort leaderboard by metric">
-              <button type="button" class="sort-btn is-active" data-sort="slop">Slop Index</button>
-              <button type="button" class="sort-btn" data-sort="burn">Burn $/mo</button>
-              <button type="button" class="sort-btn" data-sort="agent">AI/Bot %</button>
-              <button type="button" class="sort-btn" data-sort="zombie">Zombie %</button>
-              <button type="button" class="sort-btn" data-sort="reverts">Reverts</button>
+              <button type="button" class="sort-btn is-active" data-sort="slop" aria-pressed="true">Slop Index</button>
+              <button type="button" class="sort-btn" data-sort="burn" aria-pressed="false">Burn $/mo</button>
+              <button type="button" class="sort-btn" data-sort="agent" aria-pressed="false">AI/Bot %</button>
+              <button type="button" class="sort-btn" data-sort="zombie" aria-pressed="false">Zombie %</button>
+              <button type="button" class="sort-btn" data-sort="reverts" aria-pressed="false">Reverts</button>
             </div>
           </div>
         </div>
@@ -127,7 +137,7 @@
                 <th scope="col" class="col-num">Reverts</th>
                 <th scope="col" class="col-num">48h Hunk Thrash</th>
                 <th scope="col" class="col-num">Zombie-Green</th>
-                <th scope="col" class="col-num">Est. Burn / mo</th>
+                <th scope="col" class="col-num">Bounded Burn / mo</th>
               </tr>
             </thead>
             <tbody id="leaderboard-body">
@@ -154,7 +164,7 @@
 
           <div class="xray-summary-strip">
             <div class="xray-stat"><span class="stat-label">Slop Index</span><strong id="xray-slop" class="stat-val num">—</strong><span id="xray-verdict" class="stat-note">—</span></div>
-            <div class="xray-stat"><span class="stat-label">Est. Monthly Burn</span><strong id="xray-burn-mo" class="stat-val num num-alert">—</strong><span id="xray-burn-yr" class="stat-note">—</span></div>
+            <div class="xray-stat"><span class="stat-label">Bounded Monthly Burn</span><strong id="xray-burn-mo" class="stat-val num num-alert">—</strong><span id="xray-burn-yr" class="stat-note">—</span></div>
             <div class="xray-stat"><span class="stat-label">AI / Bot Footprint</span><strong id="xray-agent-share" class="stat-val num">—</strong><span id="xray-agent-detail" class="stat-note">—</span></div>
             <div class="xray-stat"><span class="stat-label">Zombie-Green Merges</span><strong id="xray-zombie" class="stat-val num">—</strong><span id="xray-zombie-detail" class="stat-note">—</span></div>
             <div class="xray-stat"><span class="stat-label">Net / Gross Merged</span><strong id="xray-net-gross" class="stat-val num">—</strong><span id="xray-alpha" class="stat-note">—</span></div>
@@ -184,13 +194,14 @@
             </section>
 
             <section class="xray-subpanel">
-              <h4>Monthly Burn Decomposition</h4>
+              <h4>Observed &amp; Bounded Monthly Burn Ledger</h4>
               <dl class="ledger-list">
+                <div class="ledger-row"><dt>Observed Sample Waste (Unscaled)</dt><dd id="burn-observed-ledger" class="mono-num">—</dd></div>
                 <div class="ledger-row"><dt>Wasted CI on Closed-Unmerged PRs</dt><dd id="burn-ci-abandoned" class="mono-num">—</dd></div>
-                <div class="ledger-row"><dt>Reviewer Triage on Abandoned PRs</dt><dd id="burn-rev-abandoned" class="mono-num">—</dd></div>
-                <div class="ledger-row"><dt>Revert &amp; Hunk-Thrash Rework (2.2x)</dt><dd id="burn-rework" class="mono-num">—</dd></div>
-                <div class="ledger-row ledger-total"><dt>Projected Monthly Burn</dt><dd id="burn-total-ledger" class="mono-num">—</dd></div>
-                <div class="ledger-row"><dt>Projected PR Velocity</dt><dd id="burn-velocity" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Reviewer Triage on Abandoned PRs (AI 50% / Ext 25%)</dt><dd id="burn-rev-abandoned" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt id="burn-rework-label">Revert &amp; Hunk-Thrash Rework (2.2×)</dt><dd id="burn-rework" class="mono-num">—</dd></div>
+                <div class="ledger-row ledger-total"><dt>Bounded Monthly Burn</dt><dd id="burn-total-ledger" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Sample Window &amp; Scaling</dt><dd id="burn-velocity" class="mono-num">—</dd></div>
               </dl>
             </section>
           </div>
@@ -228,7 +239,7 @@
                 <p class="token-warning">Kept strictly in JS memory for this tab. Never written to <code>localStorage</code>, cookies, or any backend — sent only to <code>https://api.github.com</code>.</p>
                 <div class="token-row">
                   <label class="sr-only" for="pat-input">Temporary GitHub personal access token</label>
-                  <input id="pat-input" class="input-field" type="password" placeholder="github_pat_… (read-only)" autocomplete="off" spellcheck="false">
+                  <input id="pat-input" class="input-field" type="password" placeholder="github_pat_… (read-only)" autocomplete="new-password" data-1p-ignore data-lpignore="true" spellcheck="false">
                   <button id="btn-clear-pat" type="button" class="btn btn-quiet">Clear Token</button>
                 </div>
               </div>
@@ -277,19 +288,19 @@
         </div>
 
         <div class="stack-picker" role="group" aria-label="Choose your coding agent stack">
-          <button type="button" class="stack-btn is-active" data-stack="claude-code">Claude Code</button>
-          <button type="button" class="stack-btn" data-stack="codex">OpenAI Codex</button>
-          <button type="button" class="stack-btn" data-stack="cursor">Cursor Agent</button>
-          <button type="button" class="stack-btn" data-stack="antigravity">Antigravity</button>
-          <button type="button" class="stack-btn" data-stack="github-actions">GitHub Actions / Bots</button>
+          <button type="button" class="stack-btn is-active" data-stack="claude-code" aria-pressed="true">Claude Code</button>
+          <button type="button" class="stack-btn" data-stack="codex" aria-pressed="false">OpenAI Codex</button>
+          <button type="button" class="stack-btn" data-stack="cursor" aria-pressed="false">Cursor Agent</button>
+          <button type="button" class="stack-btn" data-stack="antigravity" aria-pressed="false">Antigravity</button>
+          <button type="button" class="stack-btn" data-stack="github-actions" aria-pressed="false">GitHub Actions / Bots</button>
         </div>
 
         <div class="fixpack-frame">
           <div class="tab-bar" role="tablist" aria-label="Generated guardrail artifacts">
-            <button id="tab-yaml" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-yaml" data-tab="yaml">.github/workflows/prburn-gate.yml</button>
-            <button id="tab-precommit" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-precommit" data-tab="precommit">scripts/prburn-precommit.sh</button>
-            <button id="tab-badge" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-badge" data-tab="badge">Forensic SVG Badge</button>
-            <button id="tab-markdown" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-markdown" data-tab="markdown">Markdown Report Card</button>
+            <button id="tab-yaml" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-yaml" tabindex="0" data-tab="yaml">.github/workflows/prburn-gate.yml</button>
+            <button id="tab-precommit" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-precommit" tabindex="-1" data-tab="precommit">scripts/prburn-precommit.sh</button>
+            <button id="tab-badge" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-badge" tabindex="-1" data-tab="badge">Forensic SVG Badge</button>
+            <button id="tab-markdown" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-markdown" tabindex="-1" data-tab="markdown">Markdown Report Card</button>
           </div>
 
           <div id="panel-yaml" class="tab-panel" role="tabpanel" aria-labelledby="tab-yaml">
@@ -365,7 +376,7 @@
       </div>
       <div class="footer-meta">
         <p class="mono-meta">Zero cookies · Zero tracking · Zero third-party scripts</p>
-        <p id="footer-methodology" class="mono-meta">Methodology: ±5-line hunk overlap within 48h · dep/mirror bots excluded</p>
+        <p id="footer-methodology" class="mono-meta">Methodology: decided PR cohort (state=closed, sort=created) · ±5-line merged hunk overlap (48h) · 7d scaling floor · dep/mirror bots excluded</p>
       </div>
     </div>
   </footer>
