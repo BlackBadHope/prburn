@@ -6,23 +6,23 @@ Zero-dependency, client-side forensic workbench that audits decided GitHub pull 
 
 ## Live Empirical Benchmark (Dec 27, 2026)
 
-Audited **800 decided PRs** across **8 flagship AI-coding repositories** (`658` non-mirror PRs scored, `142` dependency/mirror bots excluded, `174` detailed PR diffs inspected, `2026-12-27T04:08:49Z` snapshot from [`public/benchmarks.json`](./public/benchmarks.json)):
+Audited **800 decided PRs** across **8 flagship AI-coding repositories** (`658` non-mirror PRs scored, `142` dependency/mirror bots excluded, `174` chronological detailed PR diffs inspected, `2026-12-27T05:08:38Z` snapshot from [`public/benchmarks.json`](./public/benchmarks.json)):
 
 - **Scored / Flagship Repos:** `7 / 8` (`openai/codex` is 100% mirror-bot sync PRs in its recent 100-PR window and is transparently shown as `N/A`)
-- **Aggregate Observed Sample Waste (unscaled):** `$4,388` across the inspected closed PRs
-- **Aggregate Bounded Monthly Burn (scored cohort):** `$5,655/mo` (sub-7d high-velocity windows capped at `4.286×`)
-- **Aggregate Forensics:** `330` closed-unmerged PRs · `11` 48h merged hunk-overlap thrash pairs · `2` explicit reverts · `81/132` Zombie-Green unreviewed merges · avg Slop Index `32/100`
+- **Aggregate Observed Sample Waste (unscaled):** `$4,765` across the inspected closed PRs
+- **Aggregate Bounded Monthly Burn (scored cohort):** `$6,868/mo` (sub-7d high-velocity windows capped at `4.286×`)
+- **Aggregate Forensics:** `329` closed-unmerged PRs · `38` 48h merged hunk-overlap thrash pairs · `2` explicit reverts · `83/132` Zombie-Green unreviewed merges · avg Slop Index `34/100`
 
 | Repository | Non-Mirror PRs | Window (Scale) | AI / Bot PRs | Abandoned | Reverts | 48h Hunk Thrash | Zombie-Green | Slop Index | Observed Waste | Bounded Burn / mo |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `anomalyco/opencode` | `100/100` | `2.0d` (`4.29×` cap) | `41` (`41.0%`) | `26.0%` | `0` | `6` | `100%` (`25/25`) | `43` (C) | `$641` | `$2,749/mo` |
+| `anomalyco/opencode` | `100/100` | `2.1d` (`4.29×` cap) | `41` (`41.0%`) | `27.0%` | `0` | `24` | `100%` (`25/25`) | `51` (D) | `$882` | `$3,780/mo` |
 | `continuedev/continue` | `99/100` | `185.3d` (`0.16×`) | `20` (`20.2%`) | `94.9%` | `0` | `0` | `100%` (`5/5 · low-n`) | `41` (C) | `$1,025` | `$166/mo` |
-| `openclaw/openclaw` | `98/100` | `0.4d` (`4.29×` cap) | `12` (`12.2%`) | `10.2%` | `1` | `2` | `100%` (`25/25`) | `36` (C) | `$340` | `$1,458/mo` |
 | `Aider-AI/aider` | `100/100` | `243.4d` (`0.12×`) | `18` (`18.0%`) | `98.0%` | `0` | `0` | `100%` (`2/2 · low-n`) | `35` (C) | `$1,053` | `$130/mo` |
-| `cline/cline` | `95/100` | `52.4d` (`0.57×`) | `8` (`8.4%`) | `49.5%` | `1` | `1` | `28%` (`7/25`) | `27` (B) | `$619` | `$355/mo` |
-| `OpenHands/OpenHands` | `66/100` | `7.9d` (`3.80×`) | `17` (`25.8%`) | `4.5%` | `0` | `2` | `68%` (`17/25`) | `23` (B) | `$182` | `$690/mo` |
+| `OpenHands/OpenHands` | `66/100` | `7.9d` (`3.80×`) | `17` (`25.8%`) | `4.5%` | `0` | `12` | `72%` (`18/25`) | `32` (B) | `$413` | `$1,568/mo` |
+| `openclaw/openclaw` | `98/100` | `0.4d` (`4.29×` cap) | `15` (`15.3%`) | `8.2%` | `1` | `0` | `100%` (`25/25`) | `30` (B) | `$168` | `$718/mo` |
+| `cline/cline` | `95/100` | `52.4d` (`0.57×`) | `8` (`8.4%`) | `49.5%` | `1` | `2` | `32%` (`8/25`) | `30` (B) | `$696` | `$399/mo` |
 | `anthropics/claude-code` | `100/100` | `147.6d` (`0.20×`) | `6` (`6.0%`) | `52.0%` | `0` | `0` | `0%` (`0/25`) | `21` (B) | `$528` | `$107/mo` |
-| `openai/codex` | `0/100` (`100` mirrors excl.) | `4.1d` | `0` (`0%`) | `0%` | `0` | `0` | `N/A` (`0/0`) | `N/A` | `$0` | `$0/mo` |
+| `openai/codex` | `0/100` (`100` mirrors excl.) | `3.9d` | `0` (`0%`) | `0%` | `0` | `0` | `N/A` (`0/0`) | `N/A` | `$0` | `$0/mo` |
 
 > Every number is live-recalculable in the browser at [https://prburn.pages.dev](https://prburn.pages.dev) with transparent CI runner rate (`$0.016/min`), CI duration (`14 min`), and reviewer hourly cost (`$115/hr`) sliders.
 
@@ -34,7 +34,7 @@ PRBurn measures five concrete forensic signals from decided pull requests:
 - **Abandoned / Closed-Unmerged PR Waste:** Separate reviewer triage weights for coding-agent PRs vs external/human PRs.
 - **48-Hour Merged Hunk-Overlap Thrashing Loops:** Exact diff-hunk overlap (`±5` lines) on non-lockfile files across merged non-mirror PRs ordered by `merged_at`.
 - **Explicit Revert Density:** Reverts detected in merged/closed non-mirror PR titles.
-- **Zombie-Green Unreviewed Merges:** Merged non-mirror PRs whose latest decisive review state from every non-author human reviewer is not `APPROVED` (paginated across up to 300 reviews per PR; small merged samples `n < 10` are confidence-damped `min(1, n/10)`, and `0` merged diffs display `N/A` with remaining weights renormalized).
+- **Zombie-Green Unreviewed Merges:** Inspects the most recent merged non-mirror PRs purely chronologically (zero coding-agent/revert selection bias; paginated up to 300 reviews per PR) and flags merges whose latest decisive review state from every non-author human reviewer is not `APPROVED` (small merged samples `n < 10` are confidence-damped `min(1, n/10)`, and `0` merged diffs display `N/A` with remaining weights renormalized).
 - **Transparent Observed & Bounded Monthly Burn:** Exact unscaled observed sample waste from inspected PRs, plus a 7-day-floor bounded monthly run-rate capped at `4.286×` (`30 / max(7, raw_window_days)`), with slow `>90d` windows down-scaled honestly up to `3650d`.
 
 Tailored, drop-in guardrails generated directly in the browser:

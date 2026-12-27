@@ -20,6 +20,7 @@ export const MAX_WINDOW_DAYS = 3650;
 export const MAX_OFFLINE_PRS = 2000;
 export const MAX_FILES_PER_PR = 300;
 export const MAX_HUNK_PAIRWISE_CHECKS = 25000;
+export const MAX_HUNK_OPS = 500000;
 
 export const DEP_OR_MIRROR_BOT_SOURCE =
   '^(dependabot(-preview)?\\[bot\\]|renovate\\[bot\\]|renovate-bot|copyberry\\[bot\\]|copybara(-service)?\\[bot\\]|copybara-github|mergify\\[bot\\]|kodiak\\[bot\\]|bors\\[bot\\]|release-please\\[bot\\]|changesets(-bot)?\\[bot\\]|greenkeeper\\[bot\\]|snyk-bot|pre-commit-ci\\[bot\\]|imgbot\\[bot\\]|allcontributors\\[bot\\])$';
@@ -161,18 +162,33 @@ export function parseHunkRanges(patch) {
 
 /**
  * Checks whether any hunk range in rA overlaps or sits within `pad` lines of any hunk range in rB.
+ * Uses sort + O(|A|+|B|) two-pointer sweep to prevent O(|A|*|B|) quadratic DoS on crafted payloads.
  */
 export function hunksOverlap(rA, rB, pad = 5) {
   if (!Array.isArray(rA) || !Array.isArray(rB) || rA.length === 0 || rB.length === 0) return false;
   const p = clampNum(pad, 0, 500, 5);
-  for (const segA of rA) {
-    if (!Array.isArray(segA) || segA.length < 2) continue;
-    const [s1, e1] = segA;
-    for (const segB of rB) {
-      if (!Array.isArray(segB) || segB.length < 2) continue;
-      const [s2, e2] = segB;
-      if (s1 - p <= e2 && s2 - p <= e1) return true;
+  const norm = (arr) => {
+    const out = [];
+    for (const seg of arr) {
+      if (!Array.isArray(seg) || seg.length < 2) continue;
+      const a = Number(seg[0]);
+      const b = Number(seg[1]);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      out.push(a <= b ? [a, b] : [b, a]);
     }
+    out.sort((x, y) => (x[0] !== y[0] ? x[0] - y[0] : x[1] - y[1]));
+    return out;
+  };
+  const a = norm(rA);
+  const b = norm(rB);
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const [s1, e1] = a[i];
+    const [s2, e2] = b[j];
+    if (s1 - p <= e2 && s2 - p <= e1) return true;
+    if (e1 < s2 - p) i += 1;
+    else j += 1;
   }
   return false;
 }
@@ -607,12 +623,13 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
   }
 
   let pairwiseChecks = 0;
-  for (let i = 0; i < detailedMergedForThrash.length && pairwiseChecks < MAX_HUNK_PAIRWISE_CHECKS; i++) {
+  let hunkOps = 0;
+  for (let i = 0; i < detailedMergedForThrash.length && pairwiseChecks < MAX_HUNK_PAIRWISE_CHECKS && hunkOps < MAX_HUNK_OPS; i++) {
     const a = detailedMergedForThrash[i];
     const mapA = new Map(a.files.map((f) => [f.filename, f.hunks]));
     for (let j = i + 1; j < detailedMergedForThrash.length; j++) {
       pairwiseChecks += 1;
-      if (pairwiseChecks > MAX_HUNK_PAIRWISE_CHECKS) break;
+      if (pairwiseChecks > MAX_HUNK_PAIRWISE_CHECKS || hunkOps >= MAX_HUNK_OPS) break;
       const b = detailedMergedForThrash[j];
       if (a.number === b.number) continue;
       const dtMs = b.merged_ms - a.merged_ms;
@@ -623,7 +640,10 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
       let hunkHit = false;
       for (const fb of b.files) {
         if (mapA.has(fb.filename)) {
-          const hit = hunksOverlap(mapA.get(fb.filename), fb.hunks, 5);
+          const hA = mapA.get(fb.filename);
+          hunkOps += (Array.isArray(hA) ? hA.length : 0) + (Array.isArray(fb.hunks) ? fb.hunks.length : 0) + 1;
+          if (hunkOps > MAX_HUNK_OPS) break;
+          const hit = hunksOverlap(hA, fb.hunks, 5);
           if (hit) hunkHit = true;
           overlapFiles.push({ file: fb.filename, hunk_overlap: hit });
         }
@@ -1091,12 +1111,9 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
   );
 
   const prArray = Array.isArray(prs) ? prs : [];
-  // Exclude dep/mirror bots from detail budget; prioritize merged PRs (AI/reverts first) for 48h hunk-thrash & Zombie-Green
+  // Exclude dep/mirror bots; sample most recent merged PRs purely chronologically (zero AI/revert selection bias)
   const nonMirrorPrs = prArray.filter((p) => classifyAuthor(p, check.slug).kind !== 'dep_or_mirror_bot');
   const prioritized = [
-    ...nonMirrorPrs.filter(
-      (p) => Boolean(p.merged_at) && (isCodingAgentClass(classifyAuthor(p, check.slug).kind) || REVERT_RE.test(p.title || ''))
-    ),
     ...nonMirrorPrs.filter((p) => Boolean(p.merged_at)),
     ...nonMirrorPrs.filter((p) => !p.merged_at),
   ];

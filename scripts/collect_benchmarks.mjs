@@ -20,7 +20,6 @@ import {
   MIN_EXTRAPOLATION_WINDOW_DAYS,
   analyzePrDataset,
   classifyAuthor,
-  isCodingAgentClass,
 } from '../public/analyzer.js';
 
 const execFileAsync = promisify(execFile);
@@ -37,8 +36,6 @@ const DEFAULT_REPOS = [
   'Aider-AI/aider',
   'continuedev/continue',
 ];
-
-const REVERT_RE = /(^revert\b|\brevert(?:s|ed|ing)?\s+["'#\(]|\brevert\s+pr\b|\brollback\b|\bback\s*out\b)/i;
 
 async function ghApiJson(endpoint) {
   const { stdout } = await execFileAsync('gh', ['api', endpoint], {
@@ -82,11 +79,8 @@ async function collectRepo(repoSlug, { prLimit, detailLimit }) {
   // Exclude dependency/mirror bots (Dependabot, Renovate, Copybara, etc.) from detail diff budget
   const nonMirrorPrs = prs.filter((p) => classifyAuthor(p, repoSlug).kind !== 'dep_or_mirror_bot');
 
-  // Prioritize merged PRs (coding-agent/revert first, then other merged PRs) for 48h hunk-thrash & Zombie-Green
+  // Sample most recent merged non-mirror PRs purely chronologically (zero coding-agent/revert selection bias)
   const prioritized = [
-    ...nonMirrorPrs.filter(
-      (p) => Boolean(p.merged_at) && (isCodingAgentClass(classifyAuthor(p, repoSlug).kind) || REVERT_RE.test(p.title || ''))
-    ),
     ...nonMirrorPrs.filter((p) => Boolean(p.merged_at)),
     ...nonMirrorPrs.filter((p) => !p.merged_at),
   ];

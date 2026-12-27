@@ -95,8 +95,9 @@ test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate, preser
   assert.match(sh, /set -eu/);
   assert.match(sh, /Advisory local ergonomics ONLY/);
   assert.match(sh, /OpenAI Codex/);
-  assert.match(sh, /awk '\/\^\\\+\\\+\\\+ \/\{next\} \/\^\\\+\/\{print substr\(\$0,2\)\}'/);
+  assert.match(sh, /awk 'BEGIN\{hdr=1\} \/\^diff --git \/\{hdr=1; next\} \/\^@@ \/\{hdr=0; next\} hdr\{next\} \/\^\\\+\/\{print substr\(\$0,2\)\}'/);
   assert.equal(sh.includes("grep '^+[^+]'"), false, 'Must not use grep ^+[^+] which drops added lines beginning with +');
+  assert.equal(sh.includes("awk '/^\\+\\+\\+ /{next}"), false, 'Must track unified diff headers so added lines starting with ++  are not dropped');
   assert.match(sh, /pytest\\\.mark\\\.skip/);
   assert.match(sh, /eslint-disable\(-next-line\|-line\)\?/);
   assert.match(sh, /\[:space:\]/);
@@ -123,16 +124,17 @@ test('generateMarkdownReport emits clean summary table, slop=na for unscored rep
   assert.match(unscoredMd, /slop=na&burn=0/);
   assert.equal(unscoredMd.includes('slop=0'), false);
 
-  // Hostile Markdown link breakout + bare domain + email GFM autolink + origin injection PoC
+  // Hostile Markdown link breakout + nested scheme/www smuggling + arbitrary TLD + non-canonical badge repo PoC
   const hostile = {
     ...SAMPLE_REPORT,
+    repo: 'evil/../traversal/extra',
     analyzed_at_utc: '2026-12-27_)*[xss](javascript:alert(1))',
     forensics: {
       ...SAMPLE_REPORT.forensics,
       revert_prs: [
         {
           number: 99,
-          title: 'Revert [click](https://evil.invalid) visit www.phish.com or a@b.com',
+          title: 'Revert [click](https://evil.invalid) hthttps:tps://evil.ru whttps:ww.phish.ru or a@b.com',
           author: 'bad`user`@evil.org',
           url: 'https://github.com/a/b)[click](javascript:alert(1))',
         },
@@ -142,10 +144,12 @@ test('generateMarkdownReport emits clean summary table, slop=na for unscored rep
   const safeMd = generateMarkdownReport(hostile, { origin: 'https://evil.invalid/path)[x](javascript:alert(1))' });
   assert.equal(safeMd.includes('javascript:alert'), false);
   assert.equal(safeMd.includes('https://evil.invalid'), false);
+  assert.equal(safeMd.includes('https://evil.ru'), false);
+  assert.equal(safeMd.includes('evil.ru'), false);
+  assert.equal(safeMd.includes('www.phish.ru'), false);
   assert.equal(safeMd.includes('evil.invalid'), false);
-  assert.equal(safeMd.includes('www.phish.com'), false);
   assert.equal(safeMd.includes('a@b.com'), false);
-  assert.match(safeMd, /https:\/\/prburn\.pages\.dev\/api\/badge/);
+  assert.match(safeMd, /https:\/\/prburn\.pages\.dev\/api\/badge\?repo=local%2Foffline-dataset/);
 });
 
 test('generateSvgBadge truncates long valid repo names without clipping and renders neutral N/A badge for unscored repos', () => {

@@ -18,8 +18,9 @@ import {
 
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 const STRICT_GITHUB_PR_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+$/;
+const STRICT_BADGE_REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const CANONICAL_ORIGIN = 'https://prburn.pages.dev';
-const BARE_DOMAIN_RE = /\b([A-Za-z0-9-]+)\.(com|net|org|io|dev|app|ai|co|xyz|info|biz|me|gg|sh|invalid)\b/gi;
+const BARE_DOMAIN_RE = /\b([A-Za-z0-9-]+)\.([A-Za-z]{2,24})\b/g;
 
 export const SUPPORTED_STACKS = Object.freeze([
   { id: 'claude-code', label: 'Claude Code', testHint: 'npm test', lockNote: 'CLAUDE.md + pre-commit verification' },
@@ -58,16 +59,23 @@ export function sanitizeSingleLine(value, maxLen = 100, fallback = 'owner/repo')
 
 export function sanitizeMarkdownInline(value, maxLen = 110, fallback = '') {
   const firstLine = String(value ?? '').split(/[\r\n]/)[0] || '';
-  const cleaned = firstLine
+  let cleaned = firstLine
     .replace(CONTROL_CHARS_RE, '')
-    .replace(/(?:https?|javascript|data|vbscript):/gi, '')
-    .replace(/\bwww\./gi, 'www·')
     .replace(/@/g, ' at ')
-    .replace(BARE_DOMAIN_RE, '$1·$2')
-    .replace(/[\[\]()<>`|\\*_]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxLen);
+    .replace(/[\[\]()<>`|\\*_]/g, '');
+
+  // Fixed-point loop neutralizes nested smuggling like "hthttps:tps://evil.ru" or "whttps:ww.evil.ru"
+  for (let pass = 0; pass < 8; pass++) {
+    const next = cleaned
+      .replace(/(?:https?|javascript|data|vbscript)\s*:/gi, '')
+      .replace(/:\/\//g, ' ')
+      .replace(/\bwww\./gi, 'www·')
+      .replace(BARE_DOMAIN_RE, '$1·$2');
+    if (next === cleaned) break;
+    cleaned = next;
+  }
+
+  cleaned = cleaned.replace(/\s+/g, ' ').trim().slice(0, maxLen);
   return cleaned || fallback;
 }
 
@@ -86,6 +94,19 @@ export function sanitizeRepoLabel(value) {
   const raw = firstLine.replace(CONTROL_CHARS_RE, '').trim().slice(0, 201);
   const safe = raw.replace(/[^A-Za-z0-9_./-]/g, '');
   return safe || 'owner/repo';
+}
+
+/**
+ * Validates a repo slug with exact parity to functions/_badge_core.js (owner/repo, no '..' or '.' segments)
+ * so generated /api/badge URLs never 400 on non-canonical offline dataset names.
+ */
+export function sanitizeBadgeRepoSlug(value, fallback = 'local/offline-dataset') {
+  const firstLine = String(value ?? '').split(/[\r\n]/)[0] || '';
+  const trimmed = firstLine.replace(CONTROL_CHARS_RE, '').trim();
+  if (!trimmed || trimmed.includes('..') || !STRICT_BADGE_REPO_RE.test(trimmed)) return fallback;
+  const [owner, name] = trimmed.split('/');
+  if (owner === '.' || owner === '..' || name === '.' || name === '..') return fallback;
+  return trimmed;
 }
 
 export function sanitizeOrigin(origin) {
@@ -380,9 +401,9 @@ if [ "$FILE_COUNT" -gt "$MAX_STAGED_FILES" ] || [ "$LINE_STATS" -gt "$MAX_STAGED
   fi
 fi
 
-# 2. Anti-Theater check (strict POSIX awk + ERE): strip ONLY unified diff '+++ ' headers and leading '+' marker
-# so added lines beginning with '+' (e.g. '++counter' or '+sk-...') are never silently dropped.
-ADDED_LINES="$(git diff --cached -U0 | awk '/^\\+\\+\\+ /{next} /^\\+/{print substr($0,2)}' || true)"
+# 2. Anti-Theater check (strict POSIX awk + ERE): track unified diff header state so file headers ('+++ b/...')
+# are skipped while added hunk lines beginning with '+' or '++ ' are preserved verbatim.
+ADDED_LINES="$(git diff --cached -U0 | awk 'BEGIN{hdr=1} /^diff --git /{hdr=1; next} /^@@ /{hdr=0; next} hdr{next} /^\\+/{print substr($0,2)}' || true)"
 if printf '%s\\n' "$ADDED_LINES" | grep -Eq '((^|[^[:alnum:]_])(it|test|describe)\\.(skip|only)\\(|@pytest\\.mark\\.skip|eslint-disable(-next-line|-line)?([[:space:]]|$|[^[:alnum:]_-])|#[[:space:]]*noqa(:|[[:space:]]*$))'; then
   echo "[PRBurn] BLOCKED: Detected test-skip or lint-disable added in staged diff." >&2
   echo "[PRBurn] Fix the failing test or lint rule instead of silencing the check." >&2
@@ -496,9 +517,10 @@ export function generateMarkdownReport(report, options = {}) {
     : `${scaleFactor.toFixed(2)}× from ${rawDays}d window`;
 
   const baseOrigin = sanitizeOrigin(options.origin);
+  const badgeRepo = sanitizeBadgeRepoSlug(report?.repo);
   const badgeSlopParam = hasSlop ? String(slopNum) : 'na';
   const badgeBurnParam = hasSlop ? Math.max(0, Math.round(Number(burn.total_monthly_burn_usd) || 0)) : 0;
-  const badgeUrl = `${baseOrigin}/api/badge?repo=${encodeURIComponent(repo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
+  const badgeUrl = `${baseOrigin}/api/badge?repo=${encodeURIComponent(badgeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
 
   const totalFetched = Math.max(0, Math.round(Number(sample.total_prs_fetched) || 0));
   const nonMirrorPrs = Math.max(0, Math.round(Number(sample.non_mirror_prs ?? totalFetched) || 0));

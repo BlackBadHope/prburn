@@ -99,6 +99,12 @@ test('parseHunkRanges and hunksOverlap accurately detect overlapping hunks withi
   assert.equal(hunksOverlap(rA, rB, 5), true); // 22 and 24 are within ±5 lines
   assert.equal(hunksOverlap(rA, rB, 1), false); // outside ±1 line
   assert.equal(hunksOverlap(rA, rFar, 5), false);
+  // Two-pointer sweep correctness on unsorted/nested intervals + O(|A|+|B|) perf sanity
+  assert.equal(hunksOverlap([[50, 60], [1, 100]], [[20, 25]], 0), true);
+  assert.equal(hunksOverlap([[100, 120], [1, 10]], [[40, 50]], 5), false);
+  const bigA = Array.from({ length: 200 }, (_, i) => [i * 20, i * 20 + 2]);
+  const bigB = Array.from({ length: 200 }, (_, i) => [i * 20 + 10, i * 20 + 12]);
+  assert.equal(hunksOverlap(bigA, bigB, 5), false);
   assert.equal(isNoiseFile('package-lock.json'), true);
   assert.equal(isNoiseFile('src/engine/router.ts'), false);
 });
@@ -460,4 +466,23 @@ test('fetchGitHubRepoForensics paginates /reviews past 100 items so page-2 appro
   const rep = await fetchGitHubRepoForensics('acme/big', { fetchImpl: fakeFetch, detailLimit: 5 });
   assert.equal(rep.forensics.zombie_green_unreviewed_merged, 0, 'Page-2 human approval must prevent false Zombie-Green');
   assert.equal(rep.forensics.zombie_green_sample_size, 1);
+});
+
+test('fetchGitHubRepoForensics samples merged PRs chronologically without AI/revert selection bias', async () => {
+  const fetchedDetails = [];
+  const fakeFetch = async (url) => {
+    const h = { 'x-ratelimit-remaining': '4900', 'x-ratelimit-limit': '5000' };
+    if (url.endsWith('/repos/acme/unbiased')) return new Response(JSON.stringify({ full_name: 'acme/unbiased' }), { status: 200, headers: h });
+    if (url.includes('/pulls?state=closed')) {
+      return new Response(JSON.stringify([
+        { number: 20, title: 'feat: newer human pr', state: 'closed', merged_at: '2026-12-26T10:00:00Z', created_at: '2026-12-26T09:00:00Z', user: { login: 'alice', type: 'User' } },
+        { number: 10, title: 'Revert older bot pr', state: 'closed', merged_at: '2026-12-25T10:00:00Z', created_at: '2026-12-25T09:00:00Z', user: { login: 'claude-bot', type: 'Bot' } },
+      ]), { status: 200, headers: h });
+    }
+    const m = url.match(/\/pulls\/(\d+)\/files/);
+    if (m) fetchedDetails.push(Number(m[1]));
+    return new Response('[]', { status: 200, headers: h });
+  };
+  await fetchGitHubRepoForensics('acme/unbiased', { fetchImpl: fakeFetch, detailLimit: 1 });
+  assert.deepEqual(fetchedDetails, [20], 'Must inspect the most recent merged PR chronologically, not skip human PRs for older bot/revert PRs');
 });

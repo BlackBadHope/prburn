@@ -18,6 +18,7 @@ import {
   generateMarkdownReport,
   generatePreCommitScript,
   generateSvgBadge,
+  sanitizeBadgeRepoSlug,
   sanitizeOrigin,
   sanitizeRepoLabel,
 } from './guardrails.js';
@@ -484,9 +485,10 @@ function renderGuardrails() {
   document.getElementById('out-markdown').textContent = markdownText;
 
   const hasSlop = report.burn?.slop_index !== null && report.burn?.slop_index !== undefined;
+  const badgeRepo = sanitizeBadgeRepoSlug(report.repo);
   const badgeSlopParam = hasSlop ? String(Math.min(100, Math.max(0, Math.round(Number(report.burn.slop_index))))) : 'na';
   const badgeBurnParam = hasSlop ? Math.max(0, Math.round(Number(report.burn?.total_monthly_burn_usd) || 0)) : 0;
-  const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(safeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
+  const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(badgeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
   document.getElementById('out-badge-md').textContent = `![PRBurn ${safeRepo}](${badgeUrl})`;
 
   // Render SVG preview strictly via inert Blob URL inside <img> (zero innerHTML!)
