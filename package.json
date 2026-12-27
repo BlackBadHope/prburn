@@ -1,6 +1,6 @@
 {
   "name": "prburn",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "PRBurn — Live AI-PR Slop, CI Burn & Agent Guardrail Auditor (zero runtime dependencies)",
   "type": "module",

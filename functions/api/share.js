@@ -42,6 +42,7 @@ export async function onRequestGet({ request, env }) {
       monthly_burn_usd: checked.burn,
       badge_path: badgePath,
       badge_markdown: `![PRBurn ${checked.repo}](${badgeUrl})`,
+      deep_link: `${origin}/?repo=${checked.repo}`,
     }),
     {
       status: 200,

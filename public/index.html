@@ -162,6 +162,7 @@
             </div>
             <div class="xray-header-actions">
               <a id="xray-github-link" class="btn btn-quiet is-hidden" href="https://github.com" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+              <button id="btn-copy-deeplink" type="button" class="btn btn-quiet is-hidden">Copy Deep Link</button>
               <button id="btn-xray-guardrails" type="button" class="btn btn-primary">Generate Guardrails for Repo</button>
             </div>
           </div>
@@ -228,7 +229,7 @@
           <form id="live-scan-form" class="scan-form" novalidate>
             <div class="input-row">
               <label class="sr-only" for="repo-input">GitHub repository (owner/repo)</label>
-              <input id="repo-input" class="input-field" type="text" placeholder="owner/repo or https://github.com/owner/repo" autocomplete="off" spellcheck="false" required>
+              <input id="repo-input" class="input-field" type="text" placeholder="owner/repo (e.g. cline/cline)" autocomplete="off" spellcheck="false" required>
               <button id="btn-live-scan" type="submit" class="btn btn-primary">Run Live X-Ray</button>
             </div>
             <div class="quick-examples" aria-label="Quick repository examples">

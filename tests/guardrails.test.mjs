@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildDeepLinkUrl,
   escapeXml,
   generateGitHubActionYaml,
   generateMarkdownReport,
@@ -114,6 +115,16 @@ test('generateMarkdownReport emits clean summary table, slop=na for unscored rep
   assert.match(md, /\[#512\]\(https:\/\/github\.com\/acme\/agent-api\/pull\/512\)/);
   assert.match(md, /\[#501\]\(https:\/\/github\.com\/acme\/agent-api\/pull\/501\)/);
   assert.match(md, /\$4,250\/mo/);
+  assert.match(md, /\[PRBurn Live X-Ray\]\(https:\/\/prburn\.pages\.dev\/\?repo=acme\/agent-api\)/);
+
+  // Offline private reports must NOT leak local repo names into public ?repo= deep links
+  const offlineMd = generateMarkdownReport({
+    ...SAMPLE_REPORT,
+    source_mode: 'offline_json',
+    repo: 'private-corp/secret-monorepo',
+  }, { origin: 'https://prburn.pages.dev' });
+  assert.equal(offlineMd.includes('Interactive X-Ray'), false);
+  assert.equal(offlineMd.includes('/?repo=private-corp'), false);
 
   // Unscored repo (slop_index: null) must emit slop=na&burn=0 (NEVER slop=0)
   const unscoredMd = generateMarkdownReport({
@@ -205,4 +216,24 @@ test('YAML and shell generators strip newline / command-injection characters fro
   assert.equal(yml.includes('curl http://attacker.invalid'), false);
   assert.equal(sh.includes('$(whoami)'), false);
   assert.equal(yml.includes('- run: evil'), false);
+});
+
+test('buildDeepLinkUrl pins canonical origin and rejects XSS, traversal, whitespace, and non-canonical repo slugs', () => {
+  assert.equal(buildDeepLinkUrl('cline/cline', 'https://prburn.pages.dev'), 'https://prburn.pages.dev/?repo=cline/cline');
+  assert.equal(buildDeepLinkUrl('anomalyco/opencode', 'https://evil.invalid'), 'https://prburn.pages.dev/?repo=anomalyco/opencode');
+  assert.equal(buildDeepLinkUrl('cline/cline', 'http://localhost:8788'), 'http://localhost:8788/?repo=cline/cline');
+
+  for (const bad of [
+    '',
+    ' cline/cline',
+    '../etc/passwd',
+    'owner/..',
+    'owner/.',
+    'owner/a..b',
+    'owner/<script>alert(1)</script>',
+    'https://github.com/cline/cline',
+    'My Private Repo',
+  ]) {
+    assert.equal(buildDeepLinkUrl(bad, 'https://prburn.pages.dev'), 'https://prburn.pages.dev/', `Expected fallback for ${bad}`);
+  }
 });

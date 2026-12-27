@@ -11,7 +11,7 @@
  *   - Transparent monthly CI + reviewer burn dollar projections
  */
 
-export const ANALYZER_VERSION = '1.1.0';
+export const ANALYZER_VERSION = '1.1.1';
 
 export const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 export const MIN_EXTRAPOLATION_WINDOW_DAYS = 7;
@@ -140,6 +140,31 @@ export function validateRepoSlug(input) {
   }
 
   return { valid: true, slug: `${owner}/${repo}`, owner, repo, error: null };
+}
+
+/**
+ * Strictly parses and validates a `?repo=owner/repo` query string for safe deep-linking.
+ * Accepts only a single canonical `owner/repo` parameter matching `REPO_SLUG_RE` (no URLs,
+ * no whitespace padding, no `.`/`..` path traversal, no XSS characters, max 2048 chars).
+ */
+export function parseDeepLinkRepo(searchString) {
+  if (typeof searchString !== 'string' || !searchString || searchString.length > 2048) return null;
+  let raw;
+  try {
+    const params = new URLSearchParams(searchString);
+    const all = params.getAll('repo');
+    if (all.length !== 1) return null;
+    raw = all[0];
+  } catch {
+    return null;
+  }
+  if (typeof raw !== 'string' || !raw || raw !== raw.trim()) return null;
+  if (!REPO_SLUG_RE.test(raw) || raw.includes('..')) return null;
+  const [owner, repo] = raw.split('/');
+  if (!owner || !repo || owner === '.' || owner === '..' || repo === '.' || repo === '..') {
+    return null;
+  }
+  return `${owner}/${repo}`;
 }
 
 /**

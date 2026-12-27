@@ -129,6 +129,21 @@ export function sanitizeOrigin(origin) {
   }
 }
 
+/**
+ * Builds a canonical `?repo=owner/repo` deep-link URL using sanitizeOrigin()
+ * and strict `owner/repo` validation. Falls back to `${base}/` for non-canonical slugs.
+ */
+export function buildDeepLinkUrl(repo, origin) {
+  const base = sanitizeOrigin(origin);
+  if (typeof repo !== 'string' || !repo || repo !== repo.trim()) return `${base}/`;
+  if (repo.includes('..') || !STRICT_BADGE_REPO_RE.test(repo)) return `${base}/`;
+  const [owner, name] = repo.split('/');
+  if (!owner || !name || owner === '.' || owner === '..' || name === '.' || name === '..') {
+    return `${base}/`;
+  }
+  return `${base}/?repo=${owner}/${name}`;
+}
+
 export function isStrictGitHubPrUrl(url) {
   return typeof url === 'string' && STRICT_GITHUB_PR_URL_RE.test(url);
 }
@@ -521,6 +536,8 @@ export function generateMarkdownReport(report, options = {}) {
   const badgeSlopParam = hasSlop ? String(slopNum) : 'na';
   const badgeBurnParam = hasSlop ? Math.max(0, Math.round(Number(burn.total_monthly_burn_usd) || 0)) : 0;
   const badgeUrl = `${baseOrigin}/api/badge?repo=${encodeURIComponent(badgeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
+  const deepLinkUrl = report?.source_mode !== 'offline_json' ? buildDeepLinkUrl(report?.repo, baseOrigin) : `${baseOrigin}/`;
+  const hasDeepLink = deepLinkUrl.includes('?repo=');
 
   const totalFetched = Math.max(0, Math.round(Number(sample.total_prs_fetched) || 0));
   const nonMirrorPrs = Math.max(0, Math.round(Number(sample.non_mirror_prs ?? totalFetched) || 0));
@@ -555,6 +572,7 @@ export function generateMarkdownReport(report, options = {}) {
     `- **Observed Sample Waste (unscaled):** **${observedBurn}** across ${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,
     `- **Bounded Monthly CI + Reviewer Burn:** **${monthlyBurn}/mo** (${annualBurn}/yr · ${windowNote})`,
     `- **Sample:** ${totalFetched} closed PRs fetched (${nonMirrorPrs} analyzed${mirrorNote}, ${detailedDiffs} diffs inspected)`,
+    ...(hasDeepLink ? [`- **Interactive X-Ray:** [PRBurn Live X-Ray](${deepLinkUrl})`] : []),
     '',
     '| Forensic Signal | Measured Value |',
     '| --- | ---: |',

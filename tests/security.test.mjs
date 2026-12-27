@@ -138,6 +138,7 @@ test('Cloudflare Function /api/badge and /api/share render safe SVG/JSON and rej
   assert.equal(shareBody.ok, true);
   assert.equal(shareBody.provenance, 'self_reported_stateless');
   assert.equal(shareBody.grade, 'D');
+  assert.equal(shareBody.deep_link, 'https://prburn.pages.dev/?repo=cline/cline');
   assert.match(shareBody.badge_markdown, /!\[PRBurn cline\/cline\]\(https:\/\/prburn\.pages\.dev\/api\/badge/);
   assert.equal(shareBody.badge_markdown.includes('evil-proxy.invalid'), false, 'Share endpoint must not reflect untrusted Host');
 

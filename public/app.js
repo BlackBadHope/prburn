@@ -9,10 +9,12 @@ import {
   computeBurnEstimate,
   fetchGitHubRepoForensics,
   isSafeGitHubUrl,
+  parseDeepLinkRepo,
   parseOfflinePayload,
   validateRepoSlug,
 } from './analyzer.js';
 import {
+  buildDeepLinkUrl,
   formatUsdFull,
   generateGitHubActionYaml,
   generateMarkdownReport,
@@ -234,10 +236,13 @@ function renderLeaderboard() {
     tdSlop.appendChild(slopPill);
 
     // Col 3: AI / Bot %
-    const agentText = r.sample?.mirror_heavy_sample
-      ? `${r.agent_footprint?.agent_share_pct ?? 0}% (${r.sample.excluded_dep_mirror_prs} mirrors excl.)`
-      : `${r.agent_footprint?.agent_share_pct ?? 0}% (${r.agent_footprint?.agent_or_bot_prs ?? 0})`;
-    const tdAgent = el('td', 'col-num', agentText);
+    const tdAgent = el('td', 'col-num');
+    if (r.sample?.mirror_heavy_sample) {
+      tdAgent.appendChild(el('span', '', `${r.agent_footprint?.agent_share_pct ?? 0}%`));
+      tdAgent.appendChild(el('span', 'cell-sub', `${r.sample.excluded_dep_mirror_prs} mirrors excl.`));
+    } else {
+      tdAgent.textContent = `${r.agent_footprint?.agent_share_pct ?? 0}% (${r.agent_footprint?.agent_or_bot_prs ?? 0})`;
+    }
 
     // Col 4: Overall Abandoned Rate
     const abandonPct = Math.round((r.agent_footprint?.overall_abandon_rate || 0) * 100);
@@ -347,6 +352,12 @@ function renderXrayDetail() {
   } else {
     ghLink.classList.add('is-hidden');
   }
+
+  const deepLinkBtn = document.getElementById('btn-copy-deeplink');
+  const canDeepLink =
+    r.source_mode !== 'offline_json' &&
+    parseDeepLinkRepo(`?repo=${encodeURIComponent(String(r.repo || ''))}`) !== null;
+  deepLinkBtn.classList.toggle('is-hidden', !canDeepLink);
 
   document.getElementById('xray-slop').textContent = hasSlop ? `${burn.slop_index} / 100` : 'N/A';
   document.getElementById('xray-verdict').textContent = burn.verdict;
@@ -819,6 +830,14 @@ function wireEvents() {
     });
   }
 
+  // Copy shareable deep link (?repo=owner/repo)
+  document.getElementById('btn-copy-deeplink').addEventListener('click', (ev) => {
+    const report = getSelectedReport();
+    if (!report || report.source_mode === 'offline_json') return;
+    const url = buildDeepLinkUrl(report.repo, window.location.origin);
+    copyWithFeedback(ev.currentTarget, url);
+  });
+
   // Jump from X-Ray to Guardrails
   document.getElementById('btn-xray-guardrails').addEventListener('click', () => {
     renderGuardrails();
@@ -1020,6 +1039,9 @@ async function bootstrap() {
   renderFormulaSummary();
   wireEvents();
 
+  const deepLinkRepo = parseDeepLinkRepo(window.location.search);
+  let deepLinkMatched = false;
+
   // Load benchmark dataset and verified offers in parallel
   const [benchRes, offersRes] = await Promise.allSettled([
     fetch('/benchmarks.json', { cache: 'no-cache' }),
@@ -1039,7 +1061,17 @@ async function bootstrap() {
       document.getElementById('benchmark-stamp').textContent = stamp;
 
       if (state.reports.length > 0) {
-        state.selectedRepoKey = state.reports[0].repo;
+        if (deepLinkRepo) {
+          const matched = state.reports.find((r) => r.repo.toLowerCase() === deepLinkRepo.toLowerCase());
+          if (matched) {
+            state.selectedRepoKey = matched.repo;
+            deepLinkMatched = true;
+          } else {
+            state.selectedRepoKey = state.reports[0].repo;
+          }
+        } else {
+          state.selectedRepoKey = state.reports[0].repo;
+        }
       }
       renderAggregateTelemetry();
       renderLeaderboard();
@@ -1047,12 +1079,28 @@ async function bootstrap() {
       syncRepoSelector();
       renderGuardrails();
       hideStatus('leaderboard-status');
+
+      if (deepLinkMatched) {
+        document.getElementById('xray-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     } catch {
       showStatus('leaderboard-status', 'error', 'Benchmark JSON could not be parsed. Use Live GitHub X-Ray or Offline Drop below.');
     }
   } else {
     document.getElementById('benchmark-stamp').textContent = 'Offline mode';
     showStatus('leaderboard-status', 'error', 'Benchmark snapshot unavailable. Run Live GitHub X-Ray or Offline Drop below.');
+  }
+
+  // Safely pre-fill #repo-input for non-benchmarked ?repo= deep links (never auto-fire external GitHub API calls)
+  if (deepLinkRepo && !deepLinkMatched) {
+    const repoInput = document.getElementById('repo-input');
+    repoInput.value = deepLinkRepo;
+    showStatus(
+      'live-scan-status',
+      'info',
+      `Deep link loaded for ${deepLinkRepo}. Click "Run Live X-Ray" to scan directly from your browser.`
+    );
+    document.getElementById('scanner').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   if (offersRes.status === 'fulfilled' && offersRes.value.ok) {

@@ -11,6 +11,7 @@ import {
   fetchGitHubRepoForensics,
   hunksOverlap,
   isNoiseFile,
+  parseDeepLinkRepo,
   parseHunkRanges,
   parseOfflinePayload,
   validateRepoSlug,
@@ -41,6 +42,50 @@ test('validateRepoSlug accepts owner/repo and full GitHub URLs while rejecting t
   ]) {
     assert.equal(validateRepoSlug(bad).valid, false, `Expected invalid for: ${bad}`);
   }
+});
+
+test('parseDeepLinkRepo accepts strictly valid ?repo=owner/repo and rejects XSS, traversal, URLs, padding, duplicates, and oversized queries', () => {
+  assert.equal(parseDeepLinkRepo('?repo=cline/cline'), 'cline/cline');
+  assert.equal(parseDeepLinkRepo('?foo=1&repo=anomalyco/opencode&bar=2'), 'anomalyco/opencode');
+  assert.equal(parseDeepLinkRepo('?repo=OpenHands%2FOpenHands'), 'OpenHands/OpenHands');
+  assert.equal(parseDeepLinkRepo('repo=a.b_c-1/d.e_f-2'), 'a.b_c-1/d.e_f-2');
+
+  const hostileQueries = [
+    '',
+    '?',
+    '?other=cline/cline',
+    '?repo=',
+    '?repo=just-one-segment',
+    // Path traversal & dot segments
+    '?repo=../etc/passwd',
+    '?repo=owner/..',
+    '?repo=./repo',
+    '?repo=owner/.',
+    '?repo=owner/a..b',
+    '?repo=..%2F..%2Fetc%2Fpasswd',
+    // XSS payloads
+    '?repo=owner/%3Cscript%3Ealert(1)%3C/script%3E',
+    '?repo=a/b%22onload=%22alert(1)',
+    '?repo=javascript:alert(1)',
+    '?repo=owner/repo%0Ainject',
+    // Full URLs / SSRF (must require strict owner/repo slug only)
+    '?repo=https://github.com/cline/cline',
+    '?repo=http://169.254.169.254/latest/meta-data',
+    // Whitespace smuggling
+    '?repo=%20cline/cline',
+    '?repo=cline/cline%20',
+    // Parameter pollution (duplicate repo params)
+    '?repo=cline/cline&repo=evil/repo',
+    // Oversized segment (>100 chars) and oversized query (>2048 chars)
+    `?repo=${'a'.repeat(101)}/repo`,
+    `?repo=cline/cline&pad=${'x'.repeat(2100)}`,
+  ];
+
+  for (const q of hostileQueries) {
+    assert.equal(parseDeepLinkRepo(q), null, `Expected null for hostile query: ${q.slice(0, 80)}`);
+  }
+  assert.equal(parseDeepLinkRepo(null), null);
+  assert.equal(parseDeepLinkRepo(undefined), null);
 });
 
 test('classifyAuthor separates dep/mirror bots, coding-agent bots, AI body/branch signals, and avoids repo self-match false positives', () => {
