@@ -125,22 +125,32 @@ function renderAggregateTelemetry() {
   const benchRepos = state.reports.filter((r) => r.source_mode === 'benchmark');
   const set = benchRepos.length > 0 ? benchRepos : state.reports;
 
-  const totalPrs = set.reduce((acc, r) => acc + (r.sample?.total_prs_fetched || 0), 0);
+  const scored = set.filter((r) => r.burn?.slop_index !== null && r.burn?.slop_index !== undefined);
+  const totalFetched = set.reduce((acc, r) => acc + (r.sample?.total_prs_fetched || 0), 0);
+  const totalNonMirror = set.reduce((acc, r) => acc + (r.sample?.non_mirror_prs ?? r.sample?.total_prs_fetched ?? 0), 0);
+  const totalExcludedMirrors = set.reduce(
+    (acc, r) => acc + (r.sample?.excluded_dep_mirror_prs ?? r.agent_footprint?.dep_or_mirror_bot_prs ?? 0),
+    0
+  );
   const totalAbandoned = set.reduce((acc, r) => acc + (r.sample?.closed_unmerged_in_sample || 0), 0);
   const totalThrash = set.reduce((acc, r) => acc + (r.forensics?.exact_hunk_overlap_pairs_48h || 0), 0);
   const totalBurn = set.reduce((acc, r) => acc + (r.burn?.total_monthly_burn_usd || 0), 0);
   const totalObserved = set.reduce((acc, r) => acc + (r.burn?.observed_sample_burn_usd || 0), 0);
   const cappedCount = set.filter((r) => r.burn?.window_capped).length;
 
-  document.getElementById('agg-repos').textContent = String(set.length);
-  document.getElementById('agg-prs').textContent = totalPrs.toLocaleString('en-US');
+  document.getElementById('agg-repos').textContent = `${scored.length} / ${set.length}`;
+  document.getElementById('agg-prs').textContent = totalNonMirror.toLocaleString('en-US');
+  document.getElementById('agg-prs-note').textContent =
+    totalExcludedMirrors > 0
+      ? `${totalExcludedMirrors.toLocaleString('en-US')} mirror/dep bots excl. (${totalFetched.toLocaleString('en-US')} fetched)`
+      : `${totalFetched.toLocaleString('en-US')} decided PRs fetched`;
   document.getElementById('agg-abandoned').textContent = totalAbandoned.toLocaleString('en-US');
   document.getElementById('agg-thrash').textContent = totalThrash.toLocaleString('en-US');
-  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn (${set.length} ${set.length === 1 ? 'Repo' : 'Repos'})`;
+  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn (${scored.length} Scored ${scored.length === 1 ? 'Repo' : 'Repos'})`;
   document.getElementById('agg-burn').textContent = `${formatUsdFull(totalBurn)} / mo`;
   const obsNote = cappedCount > 0
-    ? `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped at 4.3×)`
-    : `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} across all analyzed PRs`;
+    ? `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped 4.3× · directional)`
+    : `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} across ${totalNonMirror.toLocaleString('en-US')} non-mirror PRs`;
   document.getElementById('agg-observed-note').textContent = obsNote;
 }
 
@@ -234,8 +244,13 @@ function renderLeaderboard() {
     const tdThrash = el('td', 'col-num', String(r.forensics?.exact_hunk_overlap_pairs_48h ?? 0));
 
     // Col 7: Zombie-Green %
-    const hasZombie = (r.forensics?.zombie_green_sample_size || 0) > 0 && r.forensics?.zombie_green_pct !== null && r.forensics?.zombie_green_pct !== undefined;
-    const tdZombie = el('td', 'col-num', hasZombie ? `${r.forensics.zombie_green_pct}%` : 'N/A (0)');
+    const zombieN = r.forensics?.zombie_green_sample_size || 0;
+    const hasZombie = zombieN > 0 && r.forensics?.zombie_green_pct !== null && r.forensics?.zombie_green_pct !== undefined;
+    const tdZombie = el('td', 'col-num');
+    tdZombie.appendChild(el('span', '', hasZombie ? `${r.forensics.zombie_green_pct}%` : 'N/A (0)'));
+    if (hasZombie && zombieN < 10) {
+      tdZombie.appendChild(el('span', 'cell-sub', `n=${zombieN} · low-n`));
+    }
 
     // Col 8: Bounded Monthly Burn (+ capped note if short window)
     const tdBurn = el('td', 'col-num');
@@ -338,10 +353,11 @@ function renderXrayDetail() {
   document.getElementById('xray-agent-detail').textContent =
     `${agent.agent_or_bot_prs || 0} coding-agent (${excludedMirrors} dep/mirror bots excluded)`;
 
-  const hasZombie = (forensics.zombie_green_sample_size || 0) > 0 && forensics.zombie_green_pct !== null && forensics.zombie_green_pct !== undefined;
+  const zombieSampleN = forensics.zombie_green_sample_size || 0;
+  const hasZombie = zombieSampleN > 0 && forensics.zombie_green_pct !== null && forensics.zombie_green_pct !== undefined;
   document.getElementById('xray-zombie').textContent = hasZombie ? `${forensics.zombie_green_pct}%` : 'N/A';
   document.getElementById('xray-zombie-detail').textContent = hasZombie
-    ? `${forensics.zombie_green_unreviewed_merged || 0}/${forensics.zombie_green_sample_size || 0} merged w/ 0 human approvals`
+    ? `${forensics.zombie_green_unreviewed_merged || 0}/${zombieSampleN} merged w/ 0 human approvals${zombieSampleN < 10 ? ' (low-n damped)' : ''}`
     : '0 non-mirror merged diffs with reviews';
 
   document.getElementById('xray-net-gross').textContent =
@@ -358,7 +374,9 @@ function renderXrayDetail() {
   document.getElementById('comp-reverts-val').textContent = `${comps.reverts ?? 0} / 20`;
   document.getElementById('comp-reverts-meter').value = comps.reverts ?? 0;
   document.getElementById('comp-zombie-val').textContent =
-    comps.zombie !== null && comps.zombie !== undefined ? `${comps.zombie} / 25` : 'N/A (0 merged)';
+    comps.zombie !== null && comps.zombie !== undefined
+      ? `${comps.zombie} / 25${burn.zombie_low_sample ? ` (n=${zombieSampleN} damped)` : ''}`
+      : 'N/A (renormalized)';
   document.getElementById('comp-zombie-meter').value = comps.zombie ?? 0;
 
   // Burn ledger
@@ -462,8 +480,10 @@ function renderGuardrails() {
   document.getElementById('out-precommit').textContent = precommitText;
   document.getElementById('out-markdown').textContent = markdownText;
 
-  const badgeSlop = report.burn?.slop_index !== null && report.burn?.slop_index !== undefined ? report.burn.slop_index : 0;
-  const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(safeRepo)}&slop=${badgeSlop}&burn=${report.burn?.total_monthly_burn_usd ?? 0}`;
+  const hasSlop = report.burn?.slop_index !== null && report.burn?.slop_index !== undefined;
+  const badgeSlopParam = hasSlop ? String(report.burn.slop_index) : 'na';
+  const badgeBurnParam = hasSlop ? (report.burn?.total_monthly_burn_usd ?? 0) : 0;
+  const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(safeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
   document.getElementById('out-badge-md').textContent = `![PRBurn ${safeRepo}](${badgeUrl})`;
 
   // Render SVG preview strictly via inert Blob URL inside <img> (zero innerHTML!)

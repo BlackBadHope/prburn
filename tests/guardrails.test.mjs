@@ -69,19 +69,30 @@ test('generateGitHubActionYaml outputs fail-closed workflow with pull_request_re
   assert.match(yml, /MAX_FILES: "20"/);
   assert.match(yml, /MAX_LINES: "600"/);
   assert.match(yml, /REQUIRE_HUMAN_APPROVAL: "true"/);
+  assert.match(yml, /ENFORCE_HUMAN_REVIEW_SCOPE: "all"/);
+  assert.match(yml, /LOOP_SCOPE: "author"/);
   assert.match(yml, /ZOMBIE_WARN_ONLY: "false"/);
   assert.match(yml, /github\.paginate\.iterator\(github\.rest\.pulls\.list/);
+  assert.match(yml, /MAX_INSPECT = 500/);
+  assert.match(yml, /core\.warning\(/);
   assert.match(yml, /github\.paginate\(github\.rest\.pulls\.listReviews/);
+  assert.match(yml, /gemini/);
+  assert.match(yml, /opencode/);
+  assert.match(yml, /windsurf/);
+  assert.match(yml, /aiBranchRe/);
   assert.match(yml, /CHANGES_REQUESTED/);
   assert.match(yml, /else core\.setFailed\(msg\);/);
   assert.match(yml, /src\/core\/queue\.ts/);
 });
 
-test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate without non-POSIX \\b or \\s escapes', () => {
+test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate and preserves lines starting with +', () => {
   const sh = generatePreCommitScript(SAMPLE_REPORT, { stack: 'codex' });
   assert.match(sh, /^#!\/usr\/bin\/env sh/);
   assert.match(sh, /set -eu/);
+  assert.match(sh, /Advisory local ergonomics ONLY/);
   assert.match(sh, /OpenAI Codex/);
+  assert.match(sh, /awk '\/\^\\\+\\\+\\\+ \/\{next\} \/\^\\\+\/\{print substr\(\$0,2\)\}'/);
+  assert.equal(sh.includes("grep '^+[^+]'"), false, 'Must not use grep ^+[^+] which drops added lines beginning with +');
   assert.match(sh, /pytest\\\.mark\\\.skip/);
   assert.match(sh, /eslint-disable\(-next-line\|-line\)\?/);
   assert.match(sh, /\[:space:\]/);
@@ -90,7 +101,7 @@ test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate without
   assert.match(sh, /BEGIN \(RSA\|EC\|OPENSSH\|PRIVATE\) KEY/);
 });
 
-test('generateMarkdownReport emits clean summary table, observed+bounded burn, and neutralizes Markdown/URL injection', () => {
+test('generateMarkdownReport emits clean summary table, slop=na for unscored repos, and neutralizes Markdown/URL/GFM injection', () => {
   const md = generateMarkdownReport(SAMPLE_REPORT, { origin: 'https://prburn.pages.dev' });
   assert.match(md, /## PRBurn Forensic Audit — `acme\/agent-api`/);
   assert.match(md, /https:\/\/prburn\.pages\.dev\/api\/badge\?repo=acme%2Fagent-api&slop=58&burn=4250/);
@@ -98,7 +109,16 @@ test('generateMarkdownReport emits clean summary table, observed+bounded burn, a
   assert.match(md, /\[#501\]\(https:\/\/github\.com\/acme\/agent-api\/pull\/501\)/);
   assert.match(md, /\$4,250\/mo/);
 
-  // Hostile Markdown link breakout + origin injection PoC
+  // Unscored repo (slop_index: null) must emit slop=na&burn=0 (NEVER slop=0)
+  const unscoredMd = generateMarkdownReport({
+    ...SAMPLE_REPORT,
+    repo: 'openai/codex',
+    burn: { ...SAMPLE_REPORT.burn, slop_index: null, grade: 'N/A', total_monthly_burn_usd: 0 },
+  });
+  assert.match(unscoredMd, /slop=na&burn=0/);
+  assert.equal(unscoredMd.includes('slop=0'), false);
+
+  // Hostile Markdown link breakout + bare domain + email GFM autolink + origin injection PoC
   const hostile = {
     ...SAMPLE_REPORT,
     analyzed_at_utc: '2026-12-27_)*[xss](javascript:alert(1))',
@@ -107,8 +127,8 @@ test('generateMarkdownReport emits clean summary table, observed+bounded burn, a
       revert_prs: [
         {
           number: 99,
-          title: 'Revert [click](https://evil.invalid)',
-          author: 'bad`user`',
+          title: 'Revert [click](https://evil.invalid) visit www.phish.com or a@b.com',
+          author: 'bad`user`@evil.org',
           url: 'https://github.com/a/b)[click](javascript:alert(1))',
         },
       ],
@@ -117,16 +137,23 @@ test('generateMarkdownReport emits clean summary table, observed+bounded burn, a
   const safeMd = generateMarkdownReport(hostile, { origin: 'https://evil.invalid/path)[x](javascript:alert(1))' });
   assert.equal(safeMd.includes('javascript:alert'), false);
   assert.equal(safeMd.includes('https://evil.invalid'), false);
+  assert.equal(safeMd.includes('evil.invalid'), false);
+  assert.equal(safeMd.includes('www.phish.com'), false);
+  assert.equal(safeMd.includes('a@b.com'), false);
   assert.match(safeMd, /https:\/\/prburn\.pages\.dev\/api\/badge/);
 });
 
-test('generateSvgBadge truncates long valid repo names without clipping while preserving full repo in <title>', () => {
+test('generateSvgBadge truncates long valid repo names without clipping and renders neutral N/A badge for unscored repos', () => {
   const longRepo = `${'a'.repeat(50)}/${'b'.repeat(50)}`;
   const svg = generateSvgBadge({ repo: longRepo, burn: { slop_index: 42, total_monthly_burn_usd: 1500 } });
-  assert.match(svg, new RegExp(`<title>PRBurn · ${longRepo}:`));
+  assert.match(svg, new RegExp(`<title>PRBurn \\(self-reported\\) · ${longRepo}:`));
   assert.match(svg, /…<\/text>/);
   const wMatch = svg.match(/width="(\d+)"/);
   assert.ok(wMatch && Number(wMatch[1]) < 600, 'Truncated SVG width must stay compact and unclipped');
+
+  const naSvg = generateSvgBadge({ repo: 'openai/codex', burn: { slop_index: null, total_monthly_burn_usd: 0 } });
+  assert.match(naSvg, /Slop N\/A · Unscored/);
+  assert.match(naSvg, /fill="#4C525C"/);
 });
 
 test('escapeXml and generateSvgBadge neutralize XSS payloads, quotes, control chars, and javascript URIs', () => {

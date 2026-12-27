@@ -366,3 +366,29 @@ test('security hardening: parseOfflinePayload Case 1 strictly sanitizes hostile 
   assert.equal(rep.forensics.zombie_green_pct, null);
   assert.equal(({}).polluted, undefined);
 });
+
+test('math hardening: small-n Zombie-Green confidence damping (n<10) and n=0 weight renormalization', () => {
+  const base = {
+    sample: { total_prs_fetched: 50, non_mirror_prs: 50, excluded_dep_mirror_prs: 0, closed_unmerged_in_sample: 25, merged_in_sample: 25, raw_window_days: 30 },
+    agent_footprint: { agent_or_bot_prs: 10, agent_closed_unmerged: 5, overall_abandon_rate: 0.5, agent_abandon_rate: 0.5 },
+  };
+  // n=2 merged diffs at 100% zombie => confidence 0.2 => compZombie = 5.0 (not 25.0!)
+  const lowN = computeBurnEstimate({
+    ...base,
+    forensics: { explicit_reverts: 0, churned_pr_count: 0, observed_rework_prs: 0, endogenous_churn_alpha: 0, zombie_green_sample_size: 2, zombie_green_pct: 100 },
+  });
+  assert.equal(lowN.zombie_low_sample, true);
+  assert.equal(lowN.zombie_confidence_factor, 0.2);
+  assert.equal(lowN.slop_components.zombie, 5);
+  assert.equal(lowN.slop_renormalized_without_zombie, false);
+
+  // n=0 merged diffs => zombie unmeasured => remaining 75 points renormalized to 0..100 (15/75 * 100 = 20)
+  const zeroN = computeBurnEstimate({
+    ...base,
+    forensics: { explicit_reverts: 0, churned_pr_count: 0, observed_rework_prs: 0, endogenous_churn_alpha: 0, zombie_green_sample_size: 0, zombie_green_pct: null },
+  });
+  assert.equal(zeroN.zombie_unmeasured, true);
+  assert.equal(zeroN.slop_renormalized_without_zombie, true);
+  assert.equal(zeroN.slop_components.zombie, null);
+  assert.equal(zeroN.slop_index, 20);
+});

@@ -15,12 +15,20 @@ export const ANALYZER_VERSION = '1.1.0';
 
 export const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 export const MIN_EXTRAPOLATION_WINDOW_DAYS = 7;
+export const MIN_ZOMBIE_FULL_CONFIDENCE_SAMPLE = 10;
 export const MAX_WINDOW_DAYS = 3650;
 
+export const AGENT_BOT_LOGIN_SOURCE =
+  '(\\[bot\\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode|^gemini|^cline|^roo|^windsurf)';
+export const AGENT_BRANCH_REF_SOURCE =
+  '(^|\\/|-|_)(copilot|devin|claude|codex|cursor|opencode|openhands|autofix|swe-agent|aider|cline|roo|windsurf|gemini|agent-fix)(\\/|-|_|$)';
+export const AGENT_BODY_SOURCE =
+  '(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin|opencode|openhands|anthropic|openai|aider|cline|windsurf|roo)|generated\\s+(with|by)\\s+(claude|codex|copilot|cursor|devin|opencode|openhands|gemini|ai|aider|cline|roo|windsurf)|🤖\\s*generated\\s+with|claude\\s+code\\s+session|made\\s+with\\s+cursor)';
+
 const DEP_OR_MIRROR_BOT_RE = /(^dependabot|^renovate|^copyberry|^copybara|^mergify|^kodiak|^bors|^release-please|^changesets|^greenkeeper|^snyk-bot|^pre-commit-ci|^imgbot|^allcontributors)/i;
-const BOT_LOGIN_RE = /(\[bot\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode-agent)/i;
-const AI_REF_RE = /(^|\/|-|_)(copilot|devin|claude|codex|cursor|opencode|openhands|autofix|swe-agent|aider|cline|roo|windsurf|agent-fix)(\/|-|_|$)/i;
-const AI_BODY_RE = /(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin|opencode|openhands|anthropic|openai|aider|cline|windsurf)|generated\s+(with|by)\s+(claude|codex|copilot|cursor|devin|opencode|openhands|ai|aider|cline)|🤖\s*generated\s+with|claude\s+code\s+session|made\s+with\s+cursor)/i;
+const BOT_LOGIN_RE = new RegExp(AGENT_BOT_LOGIN_SOURCE, 'i');
+const AI_REF_RE = new RegExp(AGENT_BRANCH_REF_SOURCE, 'i');
+const AI_BODY_RE = new RegExp(AGENT_BODY_SOURCE, 'i');
 const FIX_TITLE_RE = /\b(fix|hotfix|revert|rollback|ci|lint|flaky|retry|format|typecheck|build|broken|oops|followup|follow-up|patch|regression)\b/i;
 const REVERT_RE = /(^revert\b|\brevert(?:s|ed|ing)?\s+["'#\(]|\brevert\s+pr\b|\brollback\b|\bback\s*out\b)/i;
 const NOISE_FILE_RE = /(package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|bun\.lockb?$|Cargo\.lock$|poetry\.lock$|uv\.lock$|go\.sum$|composer\.lock$|Gemfile\.lock$|\/i18n\/|\/locales?\/|translation\.json$|\.snap$)/i;
@@ -323,6 +331,9 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
       annual_burn_usd: 0,
       zombie_merges_per_month: null,
       zombie_unmeasured: true,
+      zombie_low_sample: false,
+      zombie_confidence_factor: 0,
+      slop_renormalized_without_zombie: false,
       slop_index: null,
       grade: 'N/A',
       verdict,
@@ -376,9 +387,20 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
   const compWaste = round1(effectiveWasteRate * 30);
   const compThrash = round1(Math.min(1, alpha * 2.5) * 25);
   const compReverts = round1(revertDensity * 20);
-  const compZombie = zombieMeasured ? round1((zombiePct / 100) * 25) : null;
 
-  const slopIndex = Math.min(100, Math.max(0, Math.round(compWaste + compThrash + compReverts + (compZombie ?? 0))));
+  // Small-n confidence damping for Zombie-Green (full 25pt weight requires n >= 10 merged diffs);
+  // when 0 merged diffs exist (zombie_unmeasured), renormalize the 75 measured points to 0..100.
+  const zombieConfidence = zombieMeasured
+    ? round3(Math.min(1, zombieSampleSize / MIN_ZOMBIE_FULL_CONFIDENCE_SAMPLE))
+    : 0;
+  const zombieLowSample = zombieMeasured && zombieSampleSize < MIN_ZOMBIE_FULL_CONFIDENCE_SAMPLE;
+  const compZombie = zombieMeasured ? round1((zombiePct / 100) * 25 * zombieConfidence) : null;
+  const slopRenormalized = !zombieMeasured;
+
+  const rawScore = slopRenormalized
+    ? ((compWaste + compThrash + compReverts) / 75) * 100
+    : compWaste + compThrash + compReverts + compZombie;
+  const slopIndex = Math.min(100, Math.max(0, Math.round(rawScore)));
 
   let grade = 'A';
   let verdict = 'Tight Gate';
@@ -419,6 +441,9 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
     annual_burn_usd: Math.round(annualBurn),
     zombie_merges_per_month: zombieMergesPerMonth,
     zombie_unmeasured: !zombieMeasured,
+    zombie_low_sample: zombieLowSample,
+    zombie_confidence_factor: zombieConfidence,
+    slop_renormalized_without_zombie: slopRenormalized,
     slop_index: slopIndex,
     grade,
     verdict,

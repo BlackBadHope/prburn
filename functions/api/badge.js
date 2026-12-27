@@ -17,3 +17,8 @@ export async function onRequestGet({ request }) {
     return jsonError(500, 'BADGE_RENDER_ERROR', 'Unable to render badge safely.');
   }
 }
+
+export async function onRequestHead(context) {
+  const res = await onRequestGet(context);
+  return new Response(null, { status: res.status, headers: res.headers });
+}

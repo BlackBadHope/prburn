@@ -9,9 +9,16 @@
  *   4. Copyable Markdown Report Card (GitHub PR / Slack / X / Show HN)
  */
 
+import {
+  AGENT_BODY_SOURCE,
+  AGENT_BOT_LOGIN_SOURCE,
+  AGENT_BRANCH_REF_SOURCE,
+} from './analyzer.js';
+
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 const STRICT_GITHUB_PR_URL_RE = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+$/;
 const CANONICAL_ORIGIN = 'https://prburn.pages.dev';
+const BARE_DOMAIN_RE = /\b([A-Za-z0-9-]+)\.(com|net|org|io|dev|app|ai|co|xyz|info|biz|me|gg|sh|invalid)\b/gi;
 
 export const SUPPORTED_STACKS = Object.freeze([
   { id: 'claude-code', label: 'Claude Code', testHint: 'npm test', lockNote: 'CLAUDE.md + pre-commit verification' },
@@ -53,8 +60,21 @@ export function sanitizeMarkdownInline(value, maxLen = 110, fallback = '') {
   const cleaned = firstLine
     .replace(CONTROL_CHARS_RE, '')
     .replace(/(?:https?|javascript|data|vbscript):/gi, '')
+    .replace(/\bwww\./gi, 'www·')
+    .replace(/@/g, ' at ')
+    .replace(BARE_DOMAIN_RE, '$1·$2')
     .replace(/[\[\]()<>`|\\*_]/g, '')
     .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+export function sanitizeCodeSpan(value, maxLen = 90, fallback = 'shared file') {
+  const firstLine = String(value ?? '').split(/[\r\n]/)[0] || '';
+  const cleaned = firstLine
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(/[`\\<>|]/g, '')
     .trim()
     .slice(0, maxLen);
   return cleaned || fallback;
@@ -175,6 +195,10 @@ jobs:
           MAX_LINES: "${maxLines}"
           MAX_BOT_PRS_24H: "${maxBotPrs24h}"
           REQUIRE_HUMAN_APPROVAL: "${requireHumanApproval ? 'true' : 'false'}"
+          # "all" blocks Zombie-Green unreviewed merges across ALL PRs (including human-account AI PRs); set "ai_only" to gate only detected AI/bot PRs
+          ENFORCE_HUMAN_REVIEW_SCOPE: "all"
+          # "author" counts PRs by the same author in 24h; set "all_bots" to cap combined bot-alias bursts
+          LOOP_SCOPE: "author"
           ZOMBIE_WARN_ONLY: "false"
         with:
           script: |
@@ -195,14 +219,31 @@ jobs:
             const maxLines = Number(process.env.MAX_LINES);
             const maxBotPrs = Number(process.env.MAX_BOT_PRS_24H);
             const requireHuman = process.env.REQUIRE_HUMAN_APPROVAL === 'true';
+            const reviewScope = (process.env.ENFORCE_HUMAN_REVIEW_SCOPE || 'all').toLowerCase();
+            const loopScope = (process.env.LOOP_SCOPE || 'author').toLowerCase();
             const warnOnly = process.env.ZOMBIE_WARN_ONLY === 'true';
 
+            const botLoginRe = new RegExp(${JSON.stringify(AGENT_BOT_LOGIN_SOURCE)}, 'i');
+            const aiBranchRe = new RegExp(${JSON.stringify(AGENT_BRANCH_REF_SOURCE)}, 'i');
+            const aiBodyRe = new RegExp(${JSON.stringify(AGENT_BODY_SOURCE)}, 'i');
+
+            const repoOwnerLower = (context.repo.owner || '').toLowerCase();
+            const repoNameLower = (context.repo.repo || '').toLowerCase();
+            const classifyPrBotOrAi = (targetPr) => {
+              const uLogin = targetPr.user?.login || '';
+              const uBody = (targetPr.body || '').slice(0, 4000);
+              const uBranch = targetPr.head?.ref || '';
+              if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || aiBodyRe.test(uBody)) return true;
+              const bm = uBranch.match(aiBranchRe);
+              if (bm) {
+                const tok = bm[2].toLowerCase();
+                if (!repoNameLower.includes(tok) && !repoOwnerLower.includes(tok)) return true;
+              }
+              return false;
+            };
+
             const login = pr.user?.login || '';
-            const body = (pr.body || '').slice(0, 4000);
-            const isBotOrAi =
-              pr.user?.type === 'Bot' ||
-              /(\\[bot\\]$|-bot$|copilot|devin|claude|codex|cursor|coderabbit|openhands|aider)/i.test(login) ||
-              /(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin)|generated (with|by) (claude|codex|copilot|cursor|ai))/i.test(body);
+            const isBotOrAi = classifyPrBotOrAi(pr);
 
             const changedFiles = Number(pr.changed_files || 0);
             const changedLines = Number(pr.additions || 0) + Number(pr.deletions || 0);
@@ -216,11 +257,13 @@ jobs:
               return;
             }
 
-            // 2. Block rapid bot PR storms (paginated 24h circuit breaker, capped at 200 recent PRs)
+            // 2. Block rapid bot PR storms (paginated 24h circuit breaker, safety cap 500 recent PRs with truncation warning)
             if (isBotOrAi) {
               const sinceMs = Date.now() - 24 * 3600 * 1000;
-              let sameAuthor24h = 0;
+              const MAX_INSPECT = 500;
+              let burstCount24h = 0;
               let inspected = 0;
+              let reachedOlder = false;
               for await (const { data: page } of github.paginate.iterator(github.rest.pulls.list, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -229,27 +272,32 @@ jobs:
                 direction: 'desc',
                 per_page: 100,
               })) {
-                let reachedOlder = false;
                 for (const p of page) {
                   inspected += 1;
                   if (Date.parse(p.created_at) < sinceMs) {
                     reachedOlder = true;
                     break;
                   }
-                  if (p.user?.login === login) sameAuthor24h += 1;
+                  const match = loopScope === 'all_bots' ? classifyPrBotOrAi(p) : p.user?.login === login;
+                  if (match) burstCount24h += 1;
+                  if (inspected >= MAX_INSPECT) break;
                 }
-                if (reachedOlder || inspected >= 200) break;
+                if (reachedOlder || inspected >= MAX_INSPECT) break;
               }
-              if (sameAuthor24h > maxBotPrs) {
+              if (inspected >= MAX_INSPECT && !reachedOlder) {
+                core.warning(\`PRBurn 24h loop check reached safety cap (\${MAX_INSPECT} PRs) before covering the full 24h window.\`);
+              }
+              if (burstCount24h > maxBotPrs) {
                 core.setFailed(
-                  \`PRBurn Loop Circuit Breaker: \${login} opened \${sameAuthor24h} PRs in 24h (limit \${maxBotPrs}). Pause agent loop and review root cause.\`
+                  \`PRBurn Loop Circuit Breaker (\${loopScope}): \${burstCount24h} PRs opened in 24h (limit \${maxBotPrs}). Pause agent loop and review root cause.\`
                 );
                 return;
               }
             }
 
             // 3. Fail-closed Zombie-Green guard: latest decisive review state per non-author human reviewer
-            if (requireHuman && isBotOrAi) {
+            const enforceReviewOnThisPr = reviewScope === 'all' ? true : isBotOrAi;
+            if (requireHuman && enforceReviewOnThisPr) {
               const reviews = await github.paginate(github.rest.pulls.listReviews, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -260,7 +308,7 @@ jobs:
               const authorLower = login.toLowerCase();
               for (const r of reviews) {
                 const reviewer = r.user?.login || '';
-                if (!reviewer || r.user?.type === 'Bot' || reviewer.toLowerCase() === authorLower) continue;
+                if (!reviewer || r.user?.type === 'Bot' || botLoginRe.test(reviewer) || reviewer.toLowerCase() === authorLower) continue;
                 const st = String(r.state || '').toUpperCase();
                 if (st === 'APPROVED' || st === 'CHANGES_REQUESTED' || st === 'DISMISSED') {
                   latestDecision.set(reviewer.toLowerCase(), st);
@@ -286,7 +334,9 @@ export function generatePreCommitScript(report, options = {}) {
   const { maxFiles, maxLines } = deriveThresholds(report);
 
   return `#!/usr/bin/env sh
-# PRBurn Anti-Theater Pre-Commit Gate
+# PRBurn Anti-Theater Pre-Commit Gate (POSIX sh + POSIX ERE for Linux, macOS BSD & BusyBox)
+# Advisory local ergonomics ONLY (client-side hooks can be skipped with --no-verify);
+# always pair with server-side branch-protected .github/workflows/prburn-gate.yml!
 # Generated for: ${repo} | Agent stack: ${stack.label} (${stack.lockNote})
 # Install:
 #   chmod +x scripts/prburn-precommit.sh
@@ -307,15 +357,18 @@ LINE_STATS="$(git diff --cached --numstat | awk '{if ($1 != "-" && $2 != "-") {a
 
 # 1. Diff budget guard (prevents giant unreviewable AI dump commits)
 if [ "$FILE_COUNT" -gt "$MAX_STAGED_FILES" ] || [ "$LINE_STATS" -gt "$MAX_STAGED_LINES" ]; then
-  echo "[PRBurn] BLOCKED: Staged diff too large ($FILE_COUNT files / $LINE_STATS lines; budget: $MAX_STAGED_FILES files / $MAX_STAGED_LINES lines)." >&2
-  echo "[PRBurn] Split work into smaller verifiable commits or set PRBURN_ALLOW_LARGE=1 for an intentional migration." >&2
-  if [ "\${PRBURN_ALLOW_LARGE:-0}" != "1" ]; then
+  if [ "\${PRBURN_ALLOW_LARGE:-0}" = "1" ]; then
+    echo "[PRBurn] WARNING: PRBURN_ALLOW_LARGE=1 override active ($FILE_COUNT files / $LINE_STATS lines > budget $MAX_STAGED_FILES/$MAX_STAGED_LINES); server-side CI gate still applies." >&2
+  else
+    echo "[PRBurn] BLOCKED: Staged diff too large ($FILE_COUNT files / $LINE_STATS lines; budget: $MAX_STAGED_FILES files / $MAX_STAGED_LINES lines)." >&2
+    echo "[PRBurn] Split work into smaller verifiable commits or set PRBURN_ALLOW_LARGE=1 for an intentional migration." >&2
     exit 1
   fi
 fi
 
-# 2. Anti-Theater check (strict POSIX ERE for Linux, macOS BSD & BusyBox): block test skips & lint disables
-ADDED_LINES="$(git diff --cached -U0 | grep '^+[^+]' || true)"
+# 2. Anti-Theater check (strict POSIX awk + ERE): strip ONLY unified diff '+++ ' headers and leading '+' marker
+# so added lines beginning with '+' (e.g. '++counter' or '+sk-...') are never silently dropped.
+ADDED_LINES="$(git diff --cached -U0 | awk '/^\\+\\+\\+ /{next} /^\\+/{print substr($0,2)}' || true)"
 if printf '%s\\n' "$ADDED_LINES" | grep -Eq '((^|[^[:alnum:]_])(it|test|describe)\\.(skip|only)\\(|@pytest\\.mark\\.skip|eslint-disable(-next-line|-line)?([[:space:]]|$|[^[:alnum:]_-])|#[[:space:]]*noqa(:|[[:space:]]*$))'; then
   echo "[PRBurn] BLOCKED: Detected test-skip or lint-disable added in staged diff." >&2
   echo "[PRBurn] Fix the failing test or lint rule instead of silencing the check." >&2
@@ -370,11 +423,11 @@ export function generateSvgBadge(report, options = {}) {
   }
 
   const leftLabel = `PRBurn · ${displayRepo}`;
-  const fullLeftLabel = `PRBurn · ${repo}`;
+  const fullLeftLabel = `PRBurn (self-reported) · ${repo}`;
   const rightLabel =
     slop !== null
       ? `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burnUsd)}/mo`
-      : `Slop N/A · ${formatUsdCompact(burnUsd)}/mo`;
+      : 'Slop N/A · Unscored';
 
   const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
   const rightWidth = Math.max(154, Math.round(rightLabel.length * 6.8 + 22));
@@ -412,7 +465,7 @@ export function generateMarkdownReport(report, options = {}) {
   const burn = report?.burn || {};
 
   const hasSlop = burn.slop_index !== null && burn.slop_index !== undefined && Number.isFinite(Number(burn.slop_index));
-  const slopNum = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(burn.slop_index)))) : 0;
+  const slopNum = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(burn.slop_index)))) : null;
   const slopDisplay = hasSlop ? `**${slopNum}/100**` : '**N/A**';
   const grade = sanitizeMarkdownInline(burn.grade || 'N/A', 12, 'N/A');
   const verdict = sanitizeMarkdownInline(burn.verdict || '', 60, '');
@@ -425,11 +478,13 @@ export function generateMarkdownReport(report, options = {}) {
     : 30;
   const scaleFactor = Number.isFinite(Number(burn.monthly_scale_factor)) ? Number(burn.monthly_scale_factor) : 1;
   const windowNote = burn.window_capped
-    ? `capped ${scaleFactor.toFixed(1)}× from ${rawDays}d window (<7d floor)`
+    ? `capped ${scaleFactor.toFixed(1)}× from ${rawDays}d window (<7d floor; directional)`
     : `${scaleFactor.toFixed(2)}× from ${rawDays}d window`;
 
   const baseOrigin = sanitizeOrigin(options.origin);
-  const badgeUrl = `${baseOrigin}/api/badge?repo=${encodeURIComponent(repo)}&slop=${slopNum}&burn=${Math.max(0, Math.round(Number(burn.total_monthly_burn_usd) || 0))}`;
+  const badgeSlopParam = hasSlop ? String(slopNum) : 'na';
+  const badgeBurnParam = hasSlop ? Math.max(0, Math.round(Number(burn.total_monthly_burn_usd) || 0)) : 0;
+  const badgeUrl = `${baseOrigin}/api/badge?repo=${encodeURIComponent(repo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
 
   const totalFetched = Math.max(0, Math.round(Number(sample.total_prs_fetched) || 0));
   const nonMirrorPrs = Math.max(0, Math.round(Number(sample.non_mirror_prs ?? totalFetched) || 0));
@@ -447,9 +502,10 @@ export function generateMarkdownReport(report, options = {}) {
 
   const zombieSample = Math.max(0, Math.round(Number(forensics.zombie_green_sample_size) || 0));
   const zombieCount = Math.max(0, Math.round(Number(forensics.zombie_green_unreviewed_merged) || 0));
+  const zombieLowTag = zombieSample > 0 && zombieSample < 10 ? ' · low-n damped' : '';
   const zombieCell =
     zombieSample > 0 && forensics.zombie_green_pct !== null && forensics.zombie_green_pct !== undefined
-      ? `${zombieCount}/${zombieSample} (${Number(forensics.zombie_green_pct)}%)`
+      ? `${zombieCount}/${zombieSample} (${Number(forensics.zombie_green_pct)}%${zombieLowTag})`
       : 'N/A (0 merged diffs)';
 
   const mirrorNote = excludedMirrors > 0 ? `; ${excludedMirrors} dep/mirror bots excluded` : '';
@@ -495,12 +551,12 @@ export function generateMarkdownReport(report, options = {}) {
       const dtH = Number.isFinite(Number(p?.dt_hours)) ? Number(p.dt_hours) : 0;
       const aLink = isStrictGitHubPrUrl(p?.url_a) ? `[#${prA}](${p.url_a})` : `#${prA}`;
       const bLink = isStrictGitHubPrUrl(p?.url_b) ? `[#${prB}](${p.url_b})` : `#${prB}`;
-      const file = sanitizeMarkdownInline(p?.overlapping_files?.[0]?.file, 90, 'shared file');
+      const file = sanitizeCodeSpan(p?.overlapping_files?.[0]?.file, 90, 'shared file');
       lines.push(`- ${aLink} -> ${bLink} (+${dtH}h) overlapping \`${file}\``);
     }
   }
 
   const safeStamp = sanitizeMarkdownInline(report?.analyzed_at_utc || new Date().toISOString(), 40, new Date().toISOString());
-  lines.push('', `_Audited with PRBurn (${safeStamp})._`);
+  lines.push('', `_Self-reported client-side audit generated with PRBurn (${safeStamp})._`);
   return lines.join('\n');
 }

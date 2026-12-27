@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1.0",
   "analyzer_version": "1.1.0",
-  "generated_at_utc": "2026-12-27T03:50:19.863Z",
+  "generated_at_utc": "2026-12-27T04:08:49.477Z",
   "methodology": {
     "query_cohort": "state=closed&sort=created&direction=desc",
     "prs_per_repo_target": 100,
@@ -35,23 +35,23 @@
     "total_excluded_mirror_prs": 142,
     "total_detailed_diffs": 174,
     "total_agent_or_bot_prs": 122,
-    "total_closed_unmerged": 329,
+    "total_closed_unmerged": 330,
     "total_explicit_reverts": 2,
-    "total_hunk_oscillations_48h": 10,
+    "total_hunk_oscillations_48h": 11,
     "total_zombie_green_merges": 81,
     "total_zombie_sample": 132,
-    "aggregate_observed_sample_burn_usd": 4303,
-    "aggregate_monthly_burn_usd": 5318,
-    "avg_slop_index": 37
+    "aggregate_observed_sample_burn_usd": 4388,
+    "aggregate_monthly_burn_usd": 5655,
+    "avg_slop_index": 32
   },
   "repos": [
     {
-      "repo": "Aider-AI/aider",
-      "stars": 50617,
-      "html_url": "https://github.com/Aider-AI/aider",
-      "description": "aider is AI pair programming in your terminal",
-      "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:50:13.502Z",
+      "repo": "anomalyco/opencode",
+      "stars": 236651,
+      "html_url": "https://github.com/anomalyco/opencode",
+      "description": "The open source coding agent.",
+      "default_branch": "dev",
+      "analyzed_at_utc": "2026-12-27T04:08:17.921Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -59,164 +59,285 @@
         "excluded_dep_mirror_prs": 0,
         "mirror_heavy_sample": false,
         "detailed_prs_with_diffs": 25,
-        "detailed_merged_with_diffs": 2,
-        "merged_in_sample": 2,
-        "closed_unmerged_in_sample": 98,
+        "detailed_merged_with_diffs": 25,
+        "merged_in_sample": 74,
+        "closed_unmerged_in_sample": 26,
         "open_in_sample": 0,
-        "raw_window_days": 243.4,
-        "sample_window_days": 243.4,
-        "window_capped": false,
-        "low_confidence_window": false
+        "raw_window_days": 2,
+        "sample_window_days": 2,
+        "window_capped": true,
+        "low_confidence_window": true
       },
       "agent_footprint": {
-        "agent_or_bot_prs": 18,
-        "agent_share_pct": 18,
-        "coding_agent_bot_prs": 0,
-        "ai_attributed_prs": 18,
+        "agent_or_bot_prs": 41,
+        "agent_share_pct": 41,
+        "coding_agent_bot_prs": 33,
+        "ai_attributed_prs": 8,
         "dep_or_mirror_bot_prs": 0,
-        "agent_merged": 0,
-        "agent_closed_unmerged": 18,
-        "agent_abandon_rate": 1,
-        "overall_abandon_rate": 0.98,
+        "agent_merged": 30,
+        "agent_closed_unmerged": 11,
+        "agent_abandon_rate": 0.268,
+        "overall_abandon_rate": 0.26,
         "top_bot_logins": [
           {
-            "label": "tonycoder-hub (branch)",
-            "count": 11
+            "label": "opencodejr[bot]",
+            "count": 31
           },
           {
-            "label": "AlexShen-Oguri (branch)",
-            "count": 3
+            "label": "neriousy (branch)",
+            "count": 6
           },
           {
-            "label": "tiagovilasboas (body)",
-            "count": 1
+            "label": "opencode-agent[bot]",
+            "count": 2
           },
           {
-            "label": "oigorbrito (branch)",
-            "count": 1
-          },
-          {
-            "label": "rodboev (branch)",
-            "count": 1
+            "label": "rekram1-node (branch)",
+            "count": 2
           }
         ]
       },
       "forensics": {
         "explicit_reverts": 0,
         "revert_prs": [],
-        "oscillation_pairs_48h": 0,
-        "exact_hunk_overlap_pairs_48h": 0,
-        "churned_pr_count": 0,
-        "observed_rework_prs": 0,
-        "endogenous_churn_alpha": 0,
-        "zombie_green_unreviewed_merged": 2,
-        "zombie_green_sample_size": 2,
+        "oscillation_pairs_48h": 6,
+        "exact_hunk_overlap_pairs_48h": 6,
+        "churned_pr_count": 4,
+        "observed_rework_prs": 4,
+        "endogenous_churn_alpha": 0.16,
+        "zombie_green_unreviewed_merged": 25,
+        "zombie_green_sample_size": 25,
         "zombie_green_pct": 100,
-        "agent_zombie_green_count": 0,
-        "agent_zombie_green_sample": 0,
-        "gross_merged_detailed": 2,
-        "net_effective_merged": 2,
-        "net_to_gross_ratio": 1
+        "agent_zombie_green_count": 25,
+        "agent_zombie_green_sample": 25,
+        "gross_merged_detailed": 25,
+        "net_effective_merged": 21,
+        "net_to_gross_ratio": 0.84
       },
       "thrashing_file_hotspots": [
         {
-          "file": "aider/main.py",
-          "touches": 9
-        },
-        {
-          "file": "aider/args.py",
-          "touches": 7
-        },
-        {
-          "file": "aider/io.py",
-          "touches": 5
-        },
-        {
-          "file": "aider/models.py",
-          "touches": 5
-        },
-        {
-          "file": "tests/basic/test_main.py",
-          "touches": 5
-        },
-        {
-          "file": "aider/coders/base_coder.py",
-          "touches": 4
-        },
-        {
-          "file": "tests/basic/test_io.py",
+          "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
           "touches": 3
         },
         {
-          "file": "aider/coders/architect_coder.py",
+          "file": "packages/core/test/plugin/provider/claude-agent/plugin.test.ts",
           "touches": 3
+        },
+        {
+          "file": "packages/core/src/session/runner/llm.ts",
+          "touches": 2
+        },
+        {
+          "file": "packages/core/src/session/runner/step.ts",
+          "touches": 2
+        },
+        {
+          "file": "packages/core/test/session-step.test.ts",
+          "touches": 2
+        },
+        {
+          "file": "packages/core/test/plugin/provider/claude-agent/lib/fake-io.ts",
+          "touches": 2
+        },
+        {
+          "file": "packages/core/src/plugin/provider/claude-agent/claude/sessions.ts",
+          "touches": 2
+        },
+        {
+          "file": "packages/ai/CHANGELOG.md",
+          "touches": 2
         }
       ],
-      "top_hunk_oscillations": [],
+      "top_hunk_oscillations": [
+        {
+          "pr_a": 76166,
+          "pr_b": 76358,
+          "url_a": "https://github.com/anomalyco/opencode/pull/76166",
+          "url_b": "https://github.com/anomalyco/opencode/pull/76358",
+          "title_a": "fix(core): treat an empty tool-calls response like an empty stop",
+          "title_b": "fix(core): continue turns after location reload",
+          "author_a": "opencodejr[bot]",
+          "author_b": "neriousy",
+          "same_author": false,
+          "involves_agent": true,
+          "dt_hours": 23.01,
+          "hunk_overlap": true,
+          "overlapping_files": [
+            {
+              "file": "packages/core/src/session/runner/step.ts",
+              "hunk_overlap": true
+            }
+          ]
+        },
+        {
+          "pr_a": 76258,
+          "pr_b": 76165,
+          "url_a": "https://github.com/anomalyco/opencode/pull/76258",
+          "url_b": "https://github.com/anomalyco/opencode/pull/76165",
+          "title_a": "fix(ai): guard Gemini continuation against repeated tokens",
+          "title_b": "fix(ai): omit Google Interactions native metadata for unsigned steps",
+          "author_a": "rekram1-node",
+          "author_b": "opencodejr[bot]",
+          "same_author": false,
+          "involves_agent": true,
+          "dt_hours": 10.32,
+          "hunk_overlap": true,
+          "overlapping_files": [
+            {
+              "file": "packages/ai/CHANGELOG.md",
+              "hunk_overlap": true
+            }
+          ]
+        },
+        {
+          "pr_a": 76283,
+          "pr_b": 76357,
+          "url_a": "https://github.com/anomalyco/opencode/pull/76283",
+          "url_b": "https://github.com/anomalyco/opencode/pull/76357",
+          "title_a": "fix(core): keep full output room when capping 1M Claude models",
+          "title_b": "fix(core): refresh Claude Agent model catalog after Claude Code upgrade",
+          "author_a": "rekram1-node",
+          "author_b": "neriousy",
+          "same_author": false,
+          "involves_agent": true,
+          "dt_hours": 7.95,
+          "hunk_overlap": true,
+          "overlapping_files": [
+            {
+              "file": "packages/core/test/plugin/provider/claude-agent/plugin.test.ts",
+              "hunk_overlap": true
+            }
+          ]
+        },
+        {
+          "pr_a": 76354,
+          "pr_b": 76357,
+          "url_a": "https://github.com/anomalyco/opencode/pull/76354",
+          "url_b": "https://github.com/anomalyco/opencode/pull/76357",
+          "title_a": "fix(core): report missing session directory before spawning Claude Code",
+          "title_b": "fix(core): refresh Claude Agent model catalog after Claude Code upgrade",
+          "author_a": "neriousy",
+          "author_b": "neriousy",
+          "same_author": true,
+          "involves_agent": true,
+          "dt_hours": 0.42,
+          "hunk_overlap": true,
+          "overlapping_files": [
+            {
+              "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
+              "hunk_overlap": true
+            },
+            {
+              "file": "packages/core/test/plugin/provider/claude-agent/lib/fake-io.ts",
+              "hunk_overlap": true
+            }
+          ]
+        },
+        {
+          "pr_a": 76354,
+          "pr_b": 76360,
+          "url_a": "https://github.com/anomalyco/opencode/pull/76354",
+          "url_b": "https://github.com/anomalyco/opencode/pull/76360",
+          "title_a": "fix(core): report missing session directory before spawning Claude Code",
+          "title_b": "fix(core): spawn Windows claude-agent batch launchers with cross-spawn",
+          "author_a": "neriousy",
+          "author_b": "neriousy",
+          "same_author": true,
+          "involves_agent": true,
+          "dt_hours": 8.25,
+          "hunk_overlap": true,
+          "overlapping_files": [
+            {
+              "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
+              "hunk_overlap": true
+            }
+          ]
+        },
+        {
+          "pr_a": 76357,
+          "pr_b": 76360,
+          "url_a": "https://github.com/anomalyco/opencode/pull/76357",
+          "url_b": "https://github.com/anomalyco/opencode/pull/76360",
+          "title_a": "fix(core): refresh Claude Agent model catalog after Claude Code upgrade",
+          "title_b": "fix(core): spawn Windows claude-agent batch launchers with cross-spawn",
+          "author_a": "neriousy",
+          "author_b": "neriousy",
+          "same_author": true,
+          "involves_agent": true,
+          "dt_hours": 7.83,
+          "hunk_overlap": true,
+          "overlapping_files": [
+            {
+              "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
+              "hunk_overlap": true
+            }
+          ]
+        }
+      ],
       "abandoned_agent_prs": [
         {
-          "number": 6063,
-          "title": "Document the Python entry point for aider-install",
-          "author": "AlexShen-Oguri",
-          "url": "https://github.com/Aider-AI/aider/pull/6063",
-          "signal": "branch:codex/aider-install-without-path",
-          "created_at": "2026-12-01T02:52:35Z"
+          "number": 76519,
+          "title": "fix(ai): merge Bedrock Converse anthropic_beta and add the thinking-updates beta",
+          "author": "opencodejr[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76519",
+          "signal": "login:opencodejr[bot]",
+          "created_at": "2026-12-27T02:37:06Z"
         },
         {
-          "number": 6062,
-          "title": "Keep untracked chat files in the GUI selector",
-          "author": "AlexShen-Oguri",
-          "url": "https://github.com/Aider-AI/aider/pull/6062",
-          "signal": "branch:codex/keep-untracked-gui-selection",
-          "created_at": "2026-12-01T01:54:03Z"
+          "number": 76517,
+          "title": "fix(ai): read cache writes from prompt_tokens_details.cache_creation_input_tokens",
+          "author": "opencodejr[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76517",
+          "signal": "login:opencodejr[bot]",
+          "created_at": "2026-12-27T02:29:10Z"
         },
         {
-          "number": 6061,
-          "title": "Keep assistant output working on legacy consoles",
-          "author": "AlexShen-Oguri",
-          "url": "https://github.com/Aider-AI/aider/pull/6061",
-          "signal": "branch:codex/handle-legacy-output-encoding",
-          "created_at": "2026-12-01T01:37:29Z"
+          "number": 76491,
+          "title": "fix(ai): read Anthropic Messages streams to EOF to keep HTTP/1.1 keep-alive",
+          "author": "opencodejr[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76491",
+          "signal": "login:opencodejr[bot]",
+          "created_at": "2026-12-26T23:17:48Z"
         },
         {
-          "number": 6004,
-          "title": "Remove dead auto_accept_architect class attribute from ArchitectCoder",
-          "author": "tiagovilasboas",
-          "url": "https://github.com/Aider-AI/aider/pull/6004",
-          "signal": "body:ai_attribution",
-          "created_at": "2026-11-19T13:22:37Z"
+          "number": 76490,
+          "title": "fix(core): read automation times ending in GMT or UTC as instants",
+          "author": "opencodejr[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76490",
+          "signal": "login:opencodejr[bot]",
+          "created_at": "2026-12-26T23:15:11Z"
         },
         {
-          "number": 5997,
-          "title": "Claude/amazing meitner no107t",
-          "author": "oigorbrito",
-          "url": "https://github.com/Aider-AI/aider/pull/5997",
-          "signal": "branch:claude/amazing-meitner-no107t",
-          "created_at": "2026-11-17T23:14:21Z"
+          "number": 76351,
+          "title": "fix(core): fix open claude-agent provider and connect bugs",
+          "author": "neriousy",
+          "url": "https://github.com/anomalyco/opencode/pull/76351",
+          "signal": "branch:claude-agent-fixes",
+          "created_at": "2026-12-26T09:37:07Z"
         },
         {
-          "number": 5595,
-          "title": "fix: stop get_completions from mutating AutoCompleter.words",
-          "author": "tonycoder-hub",
-          "url": "https://github.com/Aider-AI/aider/pull/5595",
-          "signal": "branch:cursor/fix-autocompleter-words-mutation-b8d8",
-          "created_at": "2026-08-18T18:41:01Z"
+          "number": 76350,
+          "title": "feat: summarize background script and shell titles",
+          "author": "opencode-agent[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76350",
+          "signal": "login:opencode-agent[bot]",
+          "created_at": "2026-12-26T09:33:13Z"
         },
         {
-          "number": 5592,
-          "title": "fix: round token counts up at the halfway thousand",
-          "author": "tonycoder-hub",
-          "url": "https://github.com/Aider-AI/aider/pull/5592",
-          "signal": "branch:cursor/fix-format-tokens-rounding-41fb",
-          "created_at": "2026-08-17T11:00:46Z"
+          "number": 76325,
+          "title": "fix(ai-rs): send 4k video resolution and percent-encode AssemblyAI job ids",
+          "author": "opencodejr[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76325",
+          "signal": "login:opencodejr[bot]",
+          "created_at": "2026-12-26T06:10:59Z"
         },
         {
-          "number": 5591,
-          "title": "fix: do not let system messages break user/assistant alternation",
-          "author": "tonycoder-hub",
-          "url": "https://github.com/Aider-AI/aider/pull/5591",
-          "signal": "branch:cursor/fix-alternating-roles-system-messages-61bd",
-          "created_at": "2026-08-17T10:54:30Z"
+          "number": 76316,
+          "title": "fix(ai-rs): stop null error, string status, and body type from shadowing Open Responses fields",
+          "author": "opencodejr[bot]",
+          "url": "https://github.com/anomalyco/opencode/pull/76316",
+          "signal": "login:opencodejr[bot]",
+          "created_at": "2026-12-26T05:46:00Z"
         }
       ],
       "burn": {
@@ -231,33 +352,36 @@
           "revertMultiplier": 2.2,
           "windowDaysFallback": 30
         },
-        "raw_window_days": 243.4,
-        "effective_window_days": 243.4,
-        "sample_window_days": 243.4,
-        "window_capped": false,
-        "low_confidence_window": false,
-        "monthly_scale_factor": 0.123,
-        "monthly_prs_projected": 12,
+        "raw_window_days": 2,
+        "effective_window_days": 7,
+        "sample_window_days": 2,
+        "window_capped": true,
+        "low_confidence_window": true,
+        "monthly_scale_factor": 4.286,
+        "monthly_prs_projected": 429,
         "ci_cost_per_pr_usd": 0.54,
         "reviewer_cost_per_pr_usd": 34.5,
-        "observed_rework_prs": 0,
-        "observed_sample_ci_abandoned_usd": 53,
-        "observed_sample_review_abandoned_usd": 1001,
-        "observed_sample_rework_usd": 0,
-        "observed_sample_burn_usd": 1053,
-        "wasted_abandoned_ci_usd_mo": 6,
-        "wasted_abandoned_review_usd_mo": 123,
-        "revert_thrash_cost_usd_mo": 0,
-        "total_monthly_burn_usd": 130,
-        "annual_burn_usd": 1555,
-        "zombie_merges_per_month": 0,
+        "observed_rework_prs": 4,
+        "observed_sample_ci_abandoned_usd": 14,
+        "observed_sample_review_abandoned_usd": 319,
+        "observed_sample_rework_usd": 308,
+        "observed_sample_burn_usd": 641,
+        "wasted_abandoned_ci_usd_mo": 60,
+        "wasted_abandoned_review_usd_mo": 1368,
+        "revert_thrash_cost_usd_mo": 1322,
+        "total_monthly_burn_usd": 2749,
+        "annual_burn_usd": 32990,
+        "zombie_merges_per_month": 317,
         "zombie_unmeasured": false,
-        "slop_index": 55,
-        "grade": "D",
-        "verdict": "High Burn",
+        "zombie_low_sample": false,
+        "zombie_confidence_factor": 1,
+        "slop_renormalized_without_zombie": false,
+        "slop_index": 43,
+        "grade": "C",
+        "verdict": "Leaking CI",
         "slop_components": {
-          "waste": 29.6,
-          "thrash": 0,
+          "waste": 7.9,
+          "thrash": 10,
           "reverts": 0,
           "zombie": 25
         }
@@ -269,7 +393,7 @@
       "html_url": "https://github.com/continuedev/continue",
       "description": "open-source coding agent",
       "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:50:19.859Z",
+      "analyzed_at_utc": "2026-12-27T04:08:49.474Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -470,343 +594,27 @@
         "annual_burn_usd": 1993,
         "zombie_merges_per_month": 1,
         "zombie_unmeasured": false,
-        "slop_index": 54,
-        "grade": "D",
-        "verdict": "High Burn",
+        "zombie_low_sample": true,
+        "zombie_confidence_factor": 0.5,
+        "slop_renormalized_without_zombie": false,
+        "slop_index": 41,
+        "grade": "C",
+        "verdict": "Leaking CI",
         "slop_components": {
           "waste": 28.5,
           "thrash": 0,
           "reverts": 0,
-          "zombie": 25
-        }
-      }
-    },
-    {
-      "repo": "anomalyco/opencode",
-      "stars": 236647,
-      "html_url": "https://github.com/anomalyco/opencode",
-      "description": "The open source coding agent.",
-      "default_branch": "dev",
-      "analyzed_at_utc": "2026-12-27T03:49:46.541Z",
-      "source_mode": "benchmark",
-      "sample": {
-        "total_prs_fetched": 100,
-        "non_mirror_prs": 100,
-        "excluded_dep_mirror_prs": 0,
-        "mirror_heavy_sample": false,
-        "detailed_prs_with_diffs": 25,
-        "detailed_merged_with_diffs": 25,
-        "merged_in_sample": 75,
-        "closed_unmerged_in_sample": 25,
-        "open_in_sample": 0,
-        "raw_window_days": 2,
-        "sample_window_days": 2,
-        "window_capped": true,
-        "low_confidence_window": true
-      },
-      "agent_footprint": {
-        "agent_or_bot_prs": 40,
-        "agent_share_pct": 40,
-        "coding_agent_bot_prs": 33,
-        "ai_attributed_prs": 7,
-        "dep_or_mirror_bot_prs": 0,
-        "agent_merged": 29,
-        "agent_closed_unmerged": 11,
-        "agent_abandon_rate": 0.275,
-        "overall_abandon_rate": 0.25,
-        "top_bot_logins": [
-          {
-            "label": "opencodejr[bot]",
-            "count": 31
-          },
-          {
-            "label": "neriousy (branch)",
-            "count": 6
-          },
-          {
-            "label": "opencode-agent[bot]",
-            "count": 2
-          },
-          {
-            "label": "rekram1-node (branch)",
-            "count": 1
-          }
-        ]
-      },
-      "forensics": {
-        "explicit_reverts": 0,
-        "revert_prs": [],
-        "oscillation_pairs_48h": 5,
-        "exact_hunk_overlap_pairs_48h": 5,
-        "churned_pr_count": 3,
-        "observed_rework_prs": 3,
-        "endogenous_churn_alpha": 0.12,
-        "zombie_green_unreviewed_merged": 25,
-        "zombie_green_sample_size": 25,
-        "zombie_green_pct": 100,
-        "agent_zombie_green_count": 25,
-        "agent_zombie_green_sample": 25,
-        "gross_merged_detailed": 25,
-        "net_effective_merged": 22,
-        "net_to_gross_ratio": 0.88
-      },
-      "thrashing_file_hotspots": [
-        {
-          "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
-          "touches": 3
-        },
-        {
-          "file": "packages/core/test/plugin/provider/claude-agent/plugin.test.ts",
-          "touches": 3
-        },
-        {
-          "file": "packages/core/src/session/runner/llm.ts",
-          "touches": 2
-        },
-        {
-          "file": "packages/core/src/session/runner/step.ts",
-          "touches": 2
-        },
-        {
-          "file": "packages/core/test/session-step.test.ts",
-          "touches": 2
-        },
-        {
-          "file": "packages/core/test/plugin/provider/claude-agent/lib/fake-io.ts",
-          "touches": 2
-        },
-        {
-          "file": "packages/core/src/plugin/provider/claude-agent/claude/sessions.ts",
-          "touches": 2
-        },
-        {
-          "file": "packages/process-daemon/src/service.rs",
-          "touches": 2
-        }
-      ],
-      "top_hunk_oscillations": [
-        {
-          "pr_a": 76166,
-          "pr_b": 76358,
-          "url_a": "https://github.com/anomalyco/opencode/pull/76166",
-          "url_b": "https://github.com/anomalyco/opencode/pull/76358",
-          "title_a": "fix(core): treat an empty tool-calls response like an empty stop",
-          "title_b": "fix(core): continue turns after location reload",
-          "author_a": "opencodejr[bot]",
-          "author_b": "neriousy",
-          "same_author": false,
-          "involves_agent": true,
-          "dt_hours": 23.01,
-          "hunk_overlap": true,
-          "overlapping_files": [
-            {
-              "file": "packages/core/src/session/runner/step.ts",
-              "hunk_overlap": true
-            }
-          ]
-        },
-        {
-          "pr_a": 76283,
-          "pr_b": 76357,
-          "url_a": "https://github.com/anomalyco/opencode/pull/76283",
-          "url_b": "https://github.com/anomalyco/opencode/pull/76357",
-          "title_a": "fix(core): keep full output room when capping 1M Claude models",
-          "title_b": "fix(core): refresh Claude Agent model catalog after Claude Code upgrade",
-          "author_a": "rekram1-node",
-          "author_b": "neriousy",
-          "same_author": false,
-          "involves_agent": true,
-          "dt_hours": 7.95,
-          "hunk_overlap": true,
-          "overlapping_files": [
-            {
-              "file": "packages/core/test/plugin/provider/claude-agent/plugin.test.ts",
-              "hunk_overlap": true
-            }
-          ]
-        },
-        {
-          "pr_a": 76354,
-          "pr_b": 76357,
-          "url_a": "https://github.com/anomalyco/opencode/pull/76354",
-          "url_b": "https://github.com/anomalyco/opencode/pull/76357",
-          "title_a": "fix(core): report missing session directory before spawning Claude Code",
-          "title_b": "fix(core): refresh Claude Agent model catalog after Claude Code upgrade",
-          "author_a": "neriousy",
-          "author_b": "neriousy",
-          "same_author": true,
-          "involves_agent": true,
-          "dt_hours": 0.42,
-          "hunk_overlap": true,
-          "overlapping_files": [
-            {
-              "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
-              "hunk_overlap": true
-            },
-            {
-              "file": "packages/core/test/plugin/provider/claude-agent/lib/fake-io.ts",
-              "hunk_overlap": true
-            }
-          ]
-        },
-        {
-          "pr_a": 76354,
-          "pr_b": 76360,
-          "url_a": "https://github.com/anomalyco/opencode/pull/76354",
-          "url_b": "https://github.com/anomalyco/opencode/pull/76360",
-          "title_a": "fix(core): report missing session directory before spawning Claude Code",
-          "title_b": "fix(core): spawn Windows claude-agent batch launchers with cross-spawn",
-          "author_a": "neriousy",
-          "author_b": "neriousy",
-          "same_author": true,
-          "involves_agent": true,
-          "dt_hours": 8.25,
-          "hunk_overlap": true,
-          "overlapping_files": [
-            {
-              "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
-              "hunk_overlap": true
-            }
-          ]
-        },
-        {
-          "pr_a": 76357,
-          "pr_b": 76360,
-          "url_a": "https://github.com/anomalyco/opencode/pull/76357",
-          "url_b": "https://github.com/anomalyco/opencode/pull/76360",
-          "title_a": "fix(core): refresh Claude Agent model catalog after Claude Code upgrade",
-          "title_b": "fix(core): spawn Windows claude-agent batch launchers with cross-spawn",
-          "author_a": "neriousy",
-          "author_b": "neriousy",
-          "same_author": true,
-          "involves_agent": true,
-          "dt_hours": 7.83,
-          "hunk_overlap": true,
-          "overlapping_files": [
-            {
-              "file": "packages/core/src/plugin/provider/claude-agent/claude/io.ts",
-              "hunk_overlap": true
-            }
-          ]
-        }
-      ],
-      "abandoned_agent_prs": [
-        {
-          "number": 76519,
-          "title": "fix(ai): merge Bedrock Converse anthropic_beta and add the thinking-updates beta",
-          "author": "opencodejr[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76519",
-          "signal": "login:opencodejr[bot]",
-          "created_at": "2026-12-27T02:37:06Z"
-        },
-        {
-          "number": 76517,
-          "title": "fix(ai): read cache writes from prompt_tokens_details.cache_creation_input_tokens",
-          "author": "opencodejr[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76517",
-          "signal": "login:opencodejr[bot]",
-          "created_at": "2026-12-27T02:29:10Z"
-        },
-        {
-          "number": 76491,
-          "title": "fix(ai): read Anthropic Messages streams to EOF to keep HTTP/1.1 keep-alive",
-          "author": "opencodejr[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76491",
-          "signal": "login:opencodejr[bot]",
-          "created_at": "2026-12-26T23:17:48Z"
-        },
-        {
-          "number": 76490,
-          "title": "fix(core): read automation times ending in GMT or UTC as instants",
-          "author": "opencodejr[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76490",
-          "signal": "login:opencodejr[bot]",
-          "created_at": "2026-12-26T23:15:11Z"
-        },
-        {
-          "number": 76351,
-          "title": "fix(core): fix open claude-agent provider and connect bugs",
-          "author": "neriousy",
-          "url": "https://github.com/anomalyco/opencode/pull/76351",
-          "signal": "branch:claude-agent-fixes",
-          "created_at": "2026-12-26T09:37:07Z"
-        },
-        {
-          "number": 76350,
-          "title": "feat: summarize background script and shell titles",
-          "author": "opencode-agent[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76350",
-          "signal": "login:opencode-agent[bot]",
-          "created_at": "2026-12-26T09:33:13Z"
-        },
-        {
-          "number": 76325,
-          "title": "fix(ai-rs): send 4k video resolution and percent-encode AssemblyAI job ids",
-          "author": "opencodejr[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76325",
-          "signal": "login:opencodejr[bot]",
-          "created_at": "2026-12-26T06:10:59Z"
-        },
-        {
-          "number": 76316,
-          "title": "fix(ai-rs): stop null error, string status, and body type from shadowing Open Responses fields",
-          "author": "opencodejr[bot]",
-          "url": "https://github.com/anomalyco/opencode/pull/76316",
-          "signal": "login:opencodejr[bot]",
-          "created_at": "2026-12-26T05:46:00Z"
-        }
-      ],
-      "burn": {
-        "assumptions": {
-          "ciMinutesPerRun": 14,
-          "ciRunsPerPr": 2.4,
-          "ciCostPerMinUsd": 0.016,
-          "reviewerHourlyUsd": 115,
-          "reviewerMinutesPerPr": 18,
-          "agentAbandonedReviewWeight": 0.5,
-          "humanAbandonedReviewWeight": 0.25,
-          "revertMultiplier": 2.2,
-          "windowDaysFallback": 30
-        },
-        "raw_window_days": 2,
-        "effective_window_days": 7,
-        "sample_window_days": 2,
-        "window_capped": true,
-        "low_confidence_window": true,
-        "monthly_scale_factor": 4.286,
-        "monthly_prs_projected": 429,
-        "ci_cost_per_pr_usd": 0.54,
-        "reviewer_cost_per_pr_usd": 34.5,
-        "observed_rework_prs": 3,
-        "observed_sample_ci_abandoned_usd": 13,
-        "observed_sample_review_abandoned_usd": 311,
-        "observed_sample_rework_usd": 231,
-        "observed_sample_burn_usd": 555,
-        "wasted_abandoned_ci_usd_mo": 58,
-        "wasted_abandoned_review_usd_mo": 1331,
-        "revert_thrash_cost_usd_mo": 991,
-        "total_monthly_burn_usd": 2380,
-        "annual_burn_usd": 28554,
-        "zombie_merges_per_month": 321,
-        "zombie_unmeasured": false,
-        "slop_index": 40,
-        "grade": "C",
-        "verdict": "Leaking CI",
-        "slop_components": {
-          "waste": 7.8,
-          "thrash": 7.5,
-          "reverts": 0,
-          "zombie": 25
+          "zombie": 12.5
         }
       }
     },
     {
       "repo": "openclaw/openclaw",
-      "stars": 396881,
+      "stars": 396883,
       "html_url": "https://github.com/openclaw/openclaw",
       "description": "The AI that really does things. Any OS. Any Platform. The lobster way. 🦞",
       "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:49:40.452Z",
+      "analyzed_at_utc": "2026-12-27T04:08:11.709Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -824,14 +632,14 @@
         "low_confidence_window": true
       },
       "agent_footprint": {
-        "agent_or_bot_prs": 14,
-        "agent_share_pct": 14.3,
-        "coding_agent_bot_prs": 12,
-        "ai_attributed_prs": 2,
+        "agent_or_bot_prs": 12,
+        "agent_share_pct": 12.2,
+        "coding_agent_bot_prs": 11,
+        "ai_attributed_prs": 1,
         "dep_or_mirror_bot_prs": 2,
-        "agent_merged": 11,
-        "agent_closed_unmerged": 3,
-        "agent_abandon_rate": 0.214,
+        "agent_merged": 10,
+        "agent_closed_unmerged": 2,
+        "agent_abandon_rate": 0.167,
         "overall_abandon_rate": 0.102,
         "top_bot_logins": [
           {
@@ -840,14 +648,10 @@
           },
           {
             "label": "openclaw-mantis[bot]",
-            "count": 5
+            "count": 4
           },
           {
             "label": "vincentkoc (body)",
-            "count": 1
-          },
-          {
-            "label": "daniel-lxs (body)",
             "count": 1
           }
         ]
@@ -871,8 +675,8 @@
         "zombie_green_unreviewed_merged": 25,
         "zombie_green_sample_size": 25,
         "zombie_green_pct": 100,
-        "agent_zombie_green_count": 11,
-        "agent_zombie_green_sample": 11,
+        "agent_zombie_green_count": 10,
+        "agent_zombie_green_sample": 10,
         "gross_merged_detailed": 25,
         "net_effective_merged": 23,
         "net_to_gross_ratio": 0.92
@@ -880,35 +684,35 @@
       "thrashing_file_hotspots": [
         {
           "file": "apps/.i18n/native/ar.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/de.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/es.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/fa.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/fr.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/hi.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/id.json",
-          "touches": 5
+          "touches": 4
         },
         {
           "file": "apps/.i18n/native/it.json",
-          "touches": 5
+          "touches": 4
         }
       ],
       "top_hunk_oscillations": [
@@ -969,14 +773,6 @@
           "url": "https://github.com/openclaw/openclaw/pull/233591",
           "signal": "login:roboclaw-bot",
           "created_at": "2026-12-26T19:15:55Z"
-        },
-        {
-          "number": 233542,
-          "title": "chore(test): keep the reply navigation checks from failing on busy CI",
-          "author": "daniel-lxs",
-          "url": "https://github.com/openclaw/openclaw/pull/233542",
-          "signal": "body:ai_attribution",
-          "created_at": "2026-12-26T17:25:00Z"
         }
       ],
       "burn": {
@@ -1002,21 +798,24 @@
         "reviewer_cost_per_pr_usd": 34.5,
         "observed_rework_prs": 3,
         "observed_sample_ci_abandoned_usd": 5,
-        "observed_sample_review_abandoned_usd": 112,
+        "observed_sample_review_abandoned_usd": 104,
         "observed_sample_rework_usd": 231,
-        "observed_sample_burn_usd": 349,
+        "observed_sample_burn_usd": 340,
         "wasted_abandoned_ci_usd_mo": 23,
-        "wasted_abandoned_review_usd_mo": 481,
+        "wasted_abandoned_review_usd_mo": 444,
         "revert_thrash_cost_usd_mo": 991,
-        "total_monthly_burn_usd": 1495,
-        "annual_burn_usd": 17937,
+        "total_monthly_burn_usd": 1458,
+        "annual_burn_usd": 17493,
         "zombie_merges_per_month": 377,
         "zombie_unmeasured": false,
+        "zombie_low_sample": false,
+        "zombie_confidence_factor": 1,
+        "slop_renormalized_without_zombie": false,
         "slop_index": 36,
         "grade": "C",
         "verdict": "Leaking CI",
         "slop_components": {
-          "waste": 4.2,
+          "waste": 3.7,
           "thrash": 5,
           "reverts": 2,
           "zombie": 25
@@ -1024,12 +823,233 @@
       }
     },
     {
+      "repo": "Aider-AI/aider",
+      "stars": 50617,
+      "html_url": "https://github.com/Aider-AI/aider",
+      "description": "aider is AI pair programming in your terminal",
+      "default_branch": "main",
+      "analyzed_at_utc": "2026-12-27T04:08:43.699Z",
+      "source_mode": "benchmark",
+      "sample": {
+        "total_prs_fetched": 100,
+        "non_mirror_prs": 100,
+        "excluded_dep_mirror_prs": 0,
+        "mirror_heavy_sample": false,
+        "detailed_prs_with_diffs": 25,
+        "detailed_merged_with_diffs": 2,
+        "merged_in_sample": 2,
+        "closed_unmerged_in_sample": 98,
+        "open_in_sample": 0,
+        "raw_window_days": 243.4,
+        "sample_window_days": 243.4,
+        "window_capped": false,
+        "low_confidence_window": false
+      },
+      "agent_footprint": {
+        "agent_or_bot_prs": 18,
+        "agent_share_pct": 18,
+        "coding_agent_bot_prs": 0,
+        "ai_attributed_prs": 18,
+        "dep_or_mirror_bot_prs": 0,
+        "agent_merged": 0,
+        "agent_closed_unmerged": 18,
+        "agent_abandon_rate": 1,
+        "overall_abandon_rate": 0.98,
+        "top_bot_logins": [
+          {
+            "label": "tonycoder-hub (branch)",
+            "count": 11
+          },
+          {
+            "label": "AlexShen-Oguri (branch)",
+            "count": 3
+          },
+          {
+            "label": "tiagovilasboas (body)",
+            "count": 1
+          },
+          {
+            "label": "oigorbrito (branch)",
+            "count": 1
+          },
+          {
+            "label": "rodboev (branch)",
+            "count": 1
+          }
+        ]
+      },
+      "forensics": {
+        "explicit_reverts": 0,
+        "revert_prs": [],
+        "oscillation_pairs_48h": 0,
+        "exact_hunk_overlap_pairs_48h": 0,
+        "churned_pr_count": 0,
+        "observed_rework_prs": 0,
+        "endogenous_churn_alpha": 0,
+        "zombie_green_unreviewed_merged": 2,
+        "zombie_green_sample_size": 2,
+        "zombie_green_pct": 100,
+        "agent_zombie_green_count": 0,
+        "agent_zombie_green_sample": 0,
+        "gross_merged_detailed": 2,
+        "net_effective_merged": 2,
+        "net_to_gross_ratio": 1
+      },
+      "thrashing_file_hotspots": [
+        {
+          "file": "aider/main.py",
+          "touches": 9
+        },
+        {
+          "file": "aider/args.py",
+          "touches": 7
+        },
+        {
+          "file": "aider/io.py",
+          "touches": 5
+        },
+        {
+          "file": "aider/models.py",
+          "touches": 5
+        },
+        {
+          "file": "tests/basic/test_main.py",
+          "touches": 5
+        },
+        {
+          "file": "aider/coders/base_coder.py",
+          "touches": 4
+        },
+        {
+          "file": "tests/basic/test_io.py",
+          "touches": 3
+        },
+        {
+          "file": "aider/coders/architect_coder.py",
+          "touches": 3
+        }
+      ],
+      "top_hunk_oscillations": [],
+      "abandoned_agent_prs": [
+        {
+          "number": 6063,
+          "title": "Document the Python entry point for aider-install",
+          "author": "AlexShen-Oguri",
+          "url": "https://github.com/Aider-AI/aider/pull/6063",
+          "signal": "branch:codex/aider-install-without-path",
+          "created_at": "2026-12-01T02:52:35Z"
+        },
+        {
+          "number": 6062,
+          "title": "Keep untracked chat files in the GUI selector",
+          "author": "AlexShen-Oguri",
+          "url": "https://github.com/Aider-AI/aider/pull/6062",
+          "signal": "branch:codex/keep-untracked-gui-selection",
+          "created_at": "2026-12-01T01:54:03Z"
+        },
+        {
+          "number": 6061,
+          "title": "Keep assistant output working on legacy consoles",
+          "author": "AlexShen-Oguri",
+          "url": "https://github.com/Aider-AI/aider/pull/6061",
+          "signal": "branch:codex/handle-legacy-output-encoding",
+          "created_at": "2026-12-01T01:37:29Z"
+        },
+        {
+          "number": 6004,
+          "title": "Remove dead auto_accept_architect class attribute from ArchitectCoder",
+          "author": "tiagovilasboas",
+          "url": "https://github.com/Aider-AI/aider/pull/6004",
+          "signal": "body:ai_attribution",
+          "created_at": "2026-11-19T13:22:37Z"
+        },
+        {
+          "number": 5997,
+          "title": "Claude/amazing meitner no107t",
+          "author": "oigorbrito",
+          "url": "https://github.com/Aider-AI/aider/pull/5997",
+          "signal": "branch:claude/amazing-meitner-no107t",
+          "created_at": "2026-11-17T23:14:21Z"
+        },
+        {
+          "number": 5595,
+          "title": "fix: stop get_completions from mutating AutoCompleter.words",
+          "author": "tonycoder-hub",
+          "url": "https://github.com/Aider-AI/aider/pull/5595",
+          "signal": "branch:cursor/fix-autocompleter-words-mutation-b8d8",
+          "created_at": "2026-08-18T18:41:01Z"
+        },
+        {
+          "number": 5592,
+          "title": "fix: round token counts up at the halfway thousand",
+          "author": "tonycoder-hub",
+          "url": "https://github.com/Aider-AI/aider/pull/5592",
+          "signal": "branch:cursor/fix-format-tokens-rounding-41fb",
+          "created_at": "2026-08-17T11:00:46Z"
+        },
+        {
+          "number": 5591,
+          "title": "fix: do not let system messages break user/assistant alternation",
+          "author": "tonycoder-hub",
+          "url": "https://github.com/Aider-AI/aider/pull/5591",
+          "signal": "branch:cursor/fix-alternating-roles-system-messages-61bd",
+          "created_at": "2026-08-17T10:54:30Z"
+        }
+      ],
+      "burn": {
+        "assumptions": {
+          "ciMinutesPerRun": 14,
+          "ciRunsPerPr": 2.4,
+          "ciCostPerMinUsd": 0.016,
+          "reviewerHourlyUsd": 115,
+          "reviewerMinutesPerPr": 18,
+          "agentAbandonedReviewWeight": 0.5,
+          "humanAbandonedReviewWeight": 0.25,
+          "revertMultiplier": 2.2,
+          "windowDaysFallback": 30
+        },
+        "raw_window_days": 243.4,
+        "effective_window_days": 243.4,
+        "sample_window_days": 243.4,
+        "window_capped": false,
+        "low_confidence_window": false,
+        "monthly_scale_factor": 0.123,
+        "monthly_prs_projected": 12,
+        "ci_cost_per_pr_usd": 0.54,
+        "reviewer_cost_per_pr_usd": 34.5,
+        "observed_rework_prs": 0,
+        "observed_sample_ci_abandoned_usd": 53,
+        "observed_sample_review_abandoned_usd": 1001,
+        "observed_sample_rework_usd": 0,
+        "observed_sample_burn_usd": 1053,
+        "wasted_abandoned_ci_usd_mo": 6,
+        "wasted_abandoned_review_usd_mo": 123,
+        "revert_thrash_cost_usd_mo": 0,
+        "total_monthly_burn_usd": 130,
+        "annual_burn_usd": 1555,
+        "zombie_merges_per_month": 0,
+        "zombie_unmeasured": false,
+        "zombie_low_sample": true,
+        "zombie_confidence_factor": 0.2,
+        "slop_renormalized_without_zombie": false,
+        "slop_index": 35,
+        "grade": "C",
+        "verdict": "Leaking CI",
+        "slop_components": {
+          "waste": 29.6,
+          "thrash": 0,
+          "reverts": 0,
+          "zombie": 5
+        }
+      }
+    },
+    {
       "repo": "cline/cline",
-      "stars": 72379,
+      "stars": 72380,
       "html_url": "https://github.com/cline/cline",
       "description": "Autonomous coding agent as an SDK, IDE extension, or CLI assistant.",
       "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:50:07.421Z",
+      "analyzed_at_utc": "2026-12-27T04:08:37.684Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -1047,14 +1067,14 @@
         "low_confidence_window": false
       },
       "agent_footprint": {
-        "agent_or_bot_prs": 7,
-        "agent_share_pct": 7.4,
+        "agent_or_bot_prs": 8,
+        "agent_share_pct": 8.4,
         "coding_agent_bot_prs": 0,
-        "ai_attributed_prs": 7,
+        "ai_attributed_prs": 8,
         "dep_or_mirror_bot_prs": 5,
         "agent_merged": 4,
-        "agent_closed_unmerged": 3,
-        "agent_abandon_rate": 0.429,
+        "agent_closed_unmerged": 4,
+        "agent_abandon_rate": 0.5,
         "overall_abandon_rate": 0.495,
         "top_bot_logins": [
           {
@@ -1074,7 +1094,7 @@
             "count": 1
           },
           {
-            "label": "MasterZRC (branch)",
+            "label": "abeatrix (branch)",
             "count": 1
           }
         ]
@@ -1178,6 +1198,14 @@
           "created_at": "2026-11-21T14:18:22Z"
         },
         {
+          "number": 15634,
+          "title": "fix(llms): stop long Gemini requests dying at Bun's 5-minute fetch timeout",
+          "author": "abeatrix",
+          "url": "https://github.com/cline/cline/pull/15634",
+          "signal": "branch:bee/gemini-long-request-timeouts",
+          "created_at": "2026-11-10T04:17:29Z"
+        },
+        {
           "number": 15573,
           "title": "fix(llms): normalize origin-only Anthropic base URLs",
           "author": "MasterZRC",
@@ -1209,16 +1237,19 @@
         "reviewer_cost_per_pr_usd": 34.5,
         "observed_rework_prs": 2,
         "observed_sample_ci_abandoned_usd": 25,
-        "observed_sample_review_abandoned_usd": 431,
+        "observed_sample_review_abandoned_usd": 440,
         "observed_sample_rework_usd": 154,
-        "observed_sample_burn_usd": 611,
+        "observed_sample_burn_usd": 619,
         "wasted_abandoned_ci_usd_mo": 14,
-        "wasted_abandoned_review_usd_mo": 247,
+        "wasted_abandoned_review_usd_mo": 252,
         "revert_thrash_cost_usd_mo": 88,
-        "total_monthly_burn_usd": 350,
-        "annual_burn_usd": 4199,
+        "total_monthly_burn_usd": 355,
+        "annual_burn_usd": 4258,
         "zombie_merges_per_month": 8,
         "zombie_unmeasured": false,
+        "zombie_low_sample": false,
+        "zombie_confidence_factor": 1,
+        "slop_renormalized_without_zombie": false,
         "slop_index": 27,
         "grade": "B",
         "verdict": "Managed Drift",
@@ -1232,11 +1263,11 @@
     },
     {
       "repo": "OpenHands/OpenHands",
-      "stars": 96448,
+      "stars": 96449,
       "html_url": "https://github.com/OpenHands/OpenHands",
       "description": "🙌 OpenHands: AI-Driven Development",
       "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:50:01.193Z",
+      "analyzed_at_utc": "2026-12-27T04:08:32.015Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -1405,6 +1436,9 @@
         "annual_burn_usd": 8277,
         "zombie_merges_per_month": 163,
         "zombie_unmeasured": false,
+        "zombie_low_sample": false,
+        "zombie_confidence_factor": 1,
+        "slop_renormalized_without_zombie": false,
         "slop_index": 23,
         "grade": "B",
         "verdict": "Managed Drift",
@@ -1418,11 +1452,11 @@
     },
     {
       "repo": "anthropics/claude-code",
-      "stars": 160589,
+      "stars": 160592,
       "html_url": "https://github.com/anthropics/claude-code",
       "description": "Claude Code is an agentic coding tool that lives in your terminal, understands your codebase, and helps you code faster by executing routine tasks, explaining complex code, and handling git workflows - all through natura",
       "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:49:52.952Z",
+      "analyzed_at_utc": "2026-12-27T04:08:24.837Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -1607,6 +1641,9 @@
         "annual_burn_usd": 1287,
         "zombie_merges_per_month": 0,
         "zombie_unmeasured": false,
+        "zombie_low_sample": false,
+        "zombie_confidence_factor": 1,
+        "slop_renormalized_without_zombie": false,
         "slop_index": 21,
         "grade": "B",
         "verdict": "Managed Drift",
@@ -1620,11 +1657,11 @@
     },
     {
       "repo": "openai/codex",
-      "stars": 140167,
+      "stars": 140168,
       "html_url": "https://github.com/openai/codex",
       "description": "Coding agent that runs in your terminal",
       "default_branch": "main",
-      "analyzed_at_utc": "2026-12-27T03:49:54.773Z",
+      "analyzed_at_utc": "2026-12-27T04:08:26.645Z",
       "source_mode": "benchmark",
       "sample": {
         "total_prs_fetched": 100,
@@ -1636,8 +1673,8 @@
         "merged_in_sample": 0,
         "closed_unmerged_in_sample": 0,
         "open_in_sample": 0,
-        "raw_window_days": 4.3,
-        "sample_window_days": 4.3,
+        "raw_window_days": 4.1,
+        "sample_window_days": 4.1,
         "window_capped": false,
         "low_confidence_window": false
       },
@@ -1685,9 +1722,9 @@
           "revertMultiplier": 2.2,
           "windowDaysFallback": 30
         },
-        "raw_window_days": 4.3,
+        "raw_window_days": 4.1,
         "effective_window_days": 7,
-        "sample_window_days": 4.3,
+        "sample_window_days": 4.1,
         "window_capped": false,
         "low_confidence_window": true,
         "monthly_scale_factor": 4.286,
@@ -1706,6 +1743,9 @@
         "annual_burn_usd": 0,
         "zombie_merges_per_month": null,
         "zombie_unmeasured": true,
+        "zombie_low_sample": false,
+        "zombie_confidence_factor": 0,
+        "slop_renormalized_without_zombie": false,
         "slop_index": null,
         "grade": "N/A",
         "verdict": "Mirror-heavy sample (insufficient non-mirror PRs)",

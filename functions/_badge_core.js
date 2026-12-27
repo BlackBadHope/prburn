@@ -111,12 +111,48 @@ export function validateBadgeQuery(requestUrl) {
   }
 
   const rawSlop = parsed.searchParams.get('slop');
-  if (rawSlop === null || !STRICT_DECIMAL_RE.test(rawSlop)) {
-    return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" must be a decimal number between 0 and 100.' };
+  if (rawSlop === null || rawSlop === '') {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_SLOP',
+      message: 'Query parameter "slop" must be a decimal number between 0 and 100, or "na".',
+    };
   }
-  const slop = Number(rawSlop);
-  if (!Number.isFinite(slop) || slop < 0 || slop > 100) {
-    return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" must be between 0 and 100.' };
+
+  let roundedSlop = null;
+  let grade = 'N/A';
+  let color = '#4C525C';
+
+  if (rawSlop.toLowerCase() !== 'na') {
+    if (!STRICT_DECIMAL_RE.test(rawSlop)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_SLOP',
+        message: 'Query parameter "slop" must be a decimal number between 0 and 100, or "na".',
+      };
+    }
+    const slop = Number(rawSlop);
+    if (!Number.isFinite(slop) || slop < 0 || slop > 100) {
+      return { ok: false, status: 400, code: 'INVALID_SLOP', message: 'Query parameter "slop" must be between 0 and 100.' };
+    }
+    roundedSlop = Math.round(slop);
+    grade = 'A';
+    color = '#1D6F4E';
+    if (roundedSlop >= 70) {
+      grade = 'F';
+      color = '#C93B2B';
+    } else if (roundedSlop >= 50) {
+      grade = 'D';
+      color = '#C4531A';
+    } else if (roundedSlop >= 35) {
+      grade = 'C';
+      color = '#B86B11';
+    } else if (roundedSlop >= 20) {
+      grade = 'B';
+      color = '#2E6B8A';
+    }
   }
 
   const rawBurn = parsed.searchParams.get('burn') ?? '0';
@@ -138,24 +174,7 @@ export function validateBadgeQuery(requestUrl) {
     };
   }
 
-  const roundedSlop = Math.round(slop);
-  const roundedBurn = Math.round(burn);
-
-  let grade = 'A';
-  let color = '#1D6F4E';
-  if (roundedSlop >= 70) {
-    grade = 'F';
-    color = '#C93B2B';
-  } else if (roundedSlop >= 50) {
-    grade = 'D';
-    color = '#C4531A';
-  } else if (roundedSlop >= 35) {
-    grade = 'C';
-    color = '#B86B11';
-  } else if (roundedSlop >= 20) {
-    grade = 'B';
-    color = '#2E6B8A';
-  }
+  const roundedBurn = roundedSlop === null ? 0 : Math.round(burn);
 
   return {
     ok: true,
@@ -171,8 +190,11 @@ export function validateBadgeQuery(requestUrl) {
 export function renderStatelessBadgeSvg({ repo, slop, burn, grade, color }) {
   const displayRepo = truncateBadgeRepo(repo, 36);
   const leftLabel = `PRBurn · ${displayRepo}`;
-  const fullLeftLabel = `PRBurn · ${repo}`;
-  const rightLabel = `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo`;
+  const fullLeftLabel = `PRBurn (self-reported) · ${repo}`;
+  const rightLabel =
+    slop === null || slop === undefined
+      ? 'Slop N/A · Unscored'
+      : `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo`;
 
   const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
   const rightWidth = Math.max(154, Math.round(rightLabel.length * 6.8 + 22));

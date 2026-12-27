@@ -64,12 +64,16 @@
             <span id="telemetry-window" class="mono-meta">Zero login required</span>
           </div>
           <dl class="telemetry-grid">
-            <div class="telemetry-cell"><dt>Flagship AI Repos</dt><dd id="agg-repos" class="num">—</dd></div>
-            <div class="telemetry-cell"><dt>Real PRs Audited</dt><dd id="agg-prs" class="num">—</dd></div>
+            <div class="telemetry-cell"><dt>Scored / Flagship Repos</dt><dd id="agg-repos" class="num">—</dd></div>
+            <div class="telemetry-cell">
+              <dt>Non-Mirror PRs Audited</dt>
+              <dd id="agg-prs" class="num">—</dd>
+              <span id="agg-prs-note" class="telemetry-sub mono-meta">Excluding dep/mirror bots…</span>
+            </div>
             <div class="telemetry-cell"><dt>Closed-Unmerged Waste</dt><dd id="agg-abandoned" class="num num-alert">—</dd></div>
             <div class="telemetry-cell"><dt>48h Hunk Thrash Pairs</dt><dd id="agg-thrash" class="num num-warn">—</dd></div>
             <div class="telemetry-cell telemetry-cell-wide">
-              <dt id="agg-burn-label">Bounded Monthly Burn (Flagship Cohort)</dt>
+              <dt id="agg-burn-label">Bounded Monthly Burn (Scored Cohort)</dt>
               <dd id="agg-burn" class="num num-burn">—</dd>
               <span id="agg-observed-note" class="telemetry-sub mono-meta">Observed unscaled sample waste loading…</span>
             </div>
@@ -316,7 +320,7 @@
 
           <div id="panel-precommit" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-precommit">
             <div class="artifact-toolbar">
-              <span class="mono-meta">Blocks test-skip theater, lint disables, credential leaks, and oversized unreviewable diffs before push.</span>
+              <span class="mono-meta">Advisory local pre-commit check (pair with branch-protected prburn-gate.yml for hard CI enforcement).</span>
               <div class="toolbar-btns">
                 <button id="btn-copy-precommit" type="button" class="btn btn-quiet">Copy Script</button>
                 <button id="btn-dl-precommit" type="button" class="btn btn-primary">Download prburn-precommit.sh</button>
@@ -327,7 +331,7 @@
 
           <div id="panel-badge" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-badge">
             <div class="artifact-toolbar">
-              <span class="mono-meta">XML-escaped static SVG badge plus stateless /api/badge README embed.</span>
+              <span class="mono-meta">Self-reported XML-escaped static SVG badge plus stateless /api/badge README embed (unverified query params).</span>
               <div class="toolbar-btns">
                 <button id="btn-copy-badge-md" type="button" class="btn btn-quiet">Copy README Snippet</button>
                 <button id="btn-dl-badge" type="button" class="btn btn-primary">Download prburn-badge.svg</button>

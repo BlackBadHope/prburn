@@ -28,12 +28,14 @@ export async function onRequestGet({ request, env }) {
   }
 
   const origin = resolveCanonicalOrigin(request.url, env);
-  const badgePath = `/api/badge?repo=${encodeURIComponent(checked.repo)}&slop=${checked.slop}&burn=${checked.burn}`;
+  const slopParam = checked.slop === null ? 'na' : String(checked.slop);
+  const badgePath = `/api/badge?repo=${encodeURIComponent(checked.repo)}&slop=${slopParam}&burn=${checked.burn}`;
   const badgeUrl = `${origin}${badgePath}`;
 
   return new Response(
     JSON.stringify({
       ok: true,
+      provenance: 'self_reported_stateless',
       repo: checked.repo,
       slop_index: checked.slop,
       grade: checked.grade,
@@ -52,4 +54,9 @@ export async function onRequestGet({ request, env }) {
       },
     }
   );
+}
+
+export async function onRequestHead(context) {
+  const res = await onRequestGet(context);
+  return new Response(null, { status: res.status, headers: res.headers });
 }

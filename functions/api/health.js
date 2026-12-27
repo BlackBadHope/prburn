@@ -27,3 +27,8 @@ export async function onRequestGet() {
     }
   );
 }
+
+export async function onRequestHead(context) {
+  const res = await onRequestGet(context);
+  return new Response(null, { status: res.status, headers: res.headers });
+}

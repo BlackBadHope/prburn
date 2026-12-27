@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { onRequestGet as healthGet } from '../functions/api/health.js';
-import { onRequestGet as badgeGet } from '../functions/api/badge.js';
-import { onRequestGet as shareGet } from '../functions/api/share.js';
+import { onRequestGet as healthGet, onRequestHead as healthHead } from '../functions/api/health.js';
+import { onRequestGet as badgeGet, onRequestHead as badgeHead } from '../functions/api/badge.js';
+import { onRequestGet as shareGet, onRequestHead as shareHead } from '../functions/api/share.js';
 import { onRequest as middlewareOnRequest } from '../functions/_middleware.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -136,9 +136,41 @@ test('Cloudflare Function /api/badge and /api/share render safe SVG/JSON and rej
   assert.equal(shareJsonRes.status, 200);
   const shareBody = await shareJsonRes.json();
   assert.equal(shareBody.ok, true);
+  assert.equal(shareBody.provenance, 'self_reported_stateless');
   assert.equal(shareBody.grade, 'D');
   assert.match(shareBody.badge_markdown, /!\[PRBurn cline\/cline\]\(https:\/\/prburn\.pages\.dev\/api\/badge/);
   assert.equal(shareBody.badge_markdown.includes('evil-proxy.invalid'), false, 'Share endpoint must not reflect untrusted Host');
+
+  // Unscored repo slop=na must render neutral gray N/A SVG & JSON (never green Grade A)
+  const naBadgeRes = await badgeGet({
+    request: new Request('https://prburn.pages.dev/api/badge?repo=openai/codex&slop=na&burn=0'),
+  });
+  assert.equal(naBadgeRes.status, 200);
+  const naSvg = await naBadgeRes.text();
+  assert.match(naSvg, /Slop N\/A · Unscored/);
+  assert.match(naSvg, /fill="#4C525C"/);
+
+  const naShareRes = await shareGet({
+    request: new Request('https://prburn.pages.dev/api/share?repo=openai/codex&slop=na&burn=0'),
+    env: {},
+  });
+  assert.equal(naShareRes.status, 200);
+  const naShareBody = await naShareRes.json();
+  assert.equal(naShareBody.slop_index, null);
+  assert.equal(naShareBody.grade, 'N/A');
+  assert.match(naShareBody.badge_path, /slop=na&burn=0/);
+
+  // HEAD handlers must return 200 with empty body and security headers on all /api/* routes
+  for (const [fn, req] of [
+    [healthHead, new Request('https://prburn.pages.dev/api/health', { method: 'HEAD' })],
+    [badgeHead, new Request('https://prburn.pages.dev/api/badge?repo=openai/codex&slop=na&burn=0', { method: 'HEAD' })],
+    [shareHead, new Request('https://prburn.pages.dev/api/share?repo=cline/cline&slop=40&burn=350', { method: 'HEAD' })],
+  ]) {
+    const hRes = await fn({ request: req, env: {} });
+    assert.equal(hRes.status, 200);
+    assert.equal(await hRes.text(), '');
+    assert.equal(hRes.headers.get('x-content-type-options'), 'nosniff');
+  }
 
   // Middleware must reject non-GET/HEAD on /api/* with 405 and enforce security headers on GET
   const postRes = await middlewareOnRequest({
@@ -176,7 +208,7 @@ test('Cloudflare Function /api/badge and /api/share render safe SVG/JSON and rej
   assert.equal(longRes.status, 200);
   const longSvg = await longRes.text();
   assert.match(longSvg, /…<\/text>/);
-  assert.match(longSvg, new RegExp(`<title>PRBurn · ${longSlug}:`));
+  assert.match(longSvg, new RegExp(`<title>PRBurn \\(self-reported\\) · ${longSlug}:`));
 
   const hostileUrls = [
     // SSRF / arbitrary URL attempts

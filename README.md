@@ -6,14 +6,14 @@ Zero-dependency, client-side forensic workbench that audits decided GitHub pull 
 - **Abandoned / Closed-Unmerged PR Waste** (separate reviewer triage weights for coding-agent PRs vs external/human PRs)
 - **48-Hour Merged Hunk-Overlap Thrashing Loops** (±5 lines on non-lockfile diffs across merged non-mirror PRs ordered by `merged_at`)
 - **Explicit Revert Density**
-- **Zombie-Green Unreviewed Merges** (merged non-mirror PRs whose latest decisive review state from every non-author human reviewer is not `APPROVED`; displays `N/A` when 0 merged diffs exist)
+- **Zombie-Green Unreviewed Merges** (merged non-mirror PRs whose latest decisive review state from every non-author human reviewer is not `APPROVED`; small merged samples `n < 10` are confidence-damped, and `0` merged diffs display `N/A` with remaining weights renormalized)
 - **Transparent Observed & Bounded Monthly Burn** (unscaled observed sample waste directly from inspected PRs, plus a 7-day-floor bounded monthly run-rate capped at 4.3× to prevent sub-day burst over-extrapolation)
 
 Then generates tailored, drop-in guardrails:
-1. `.github/workflows/prburn-gate.yml` (fail-closed diff budget, paginated 24h loop breaker, and latest-state human approval gate on both `pull_request` and `pull_request_review`)
-2. `scripts/prburn-precommit.sh` (strict POSIX sh / POSIX ERE Anti-Theater pre-commit gate)
-3. XML-escaped Forensic SVG Badge (+ self-contained stateless Cloudflare Pages `/api/badge` renderer)
-4. Copyable Markdown Report Card with strict GitHub PR URL and origin sanitization
+1. `.github/workflows/prburn-gate.yml` (fail-closed diff budget, paginated 24h loop breaker with 500-PR truncation warning, canonical coding-agent + branch detection, and latest-state human approval gate on both `pull_request` and `pull_request_review` — enforced across all PRs by default)
+2. `scripts/prburn-precommit.sh` (strict POSIX sh / POSIX ERE Anti-Theater local pre-commit check — advisory developer ergonomics; always pair with server-side branch-protected `prburn-gate.yml`)
+3. Self-reported XML-escaped Forensic SVG Badge (+ self-contained stateless Cloudflare Pages `/api/badge` renderer supporting numeric `0..100` or `slop=na` for unscored repos; stateless query-param badges are self-reported, not server-attested)
+4. Copyable Markdown Report Card with strict GitHub PR URL, origin, and GFM autolink sanitization
 
 ## Architecture
 
