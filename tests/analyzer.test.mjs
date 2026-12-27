@@ -46,7 +46,16 @@ test('validateRepoSlug accepts owner/repo and full GitHub URLs while rejecting t
 test('classifyAuthor separates dep/mirror bots, coding-agent bots, AI body/branch signals, and avoids repo self-match false positives', () => {
   assert.equal(classifyAuthor({ user: { login: 'dependabot[bot]', type: 'Bot' } }).kind, 'dep_or_mirror_bot');
   assert.equal(classifyAuthor({ user: { login: 'renovate[bot]', type: 'Bot' } }).kind, 'dep_or_mirror_bot');
+  assert.equal(classifyAuthor({ user: { login: 'copyberry[bot]', type: 'Bot' } }).kind, 'dep_or_mirror_bot');
   assert.equal(classifyAuthor({ user: { login: 'mergify[bot]', type: 'Bot' } }).kind, 'dep_or_mirror_bot');
+  assert.equal(classifyAuthor({ user: { login: 'snyk-bot', type: 'User' } }).kind, 'dep_or_mirror_bot');
+
+  // Prefix spoofing must NEVER classify as dep_or_mirror_bot
+  assert.equal(classifyAuthor({ user: { login: 'dependabot-dev', type: 'User' } }).kind, 'human_or_untagged');
+  assert.equal(classifyAuthor({ user: { login: 'renovate-helper', type: 'User' } }).kind, 'human_or_untagged');
+  assert.equal(classifyAuthor({ user: { login: 'mergify-user', type: 'User' } }).kind, 'human_or_untagged');
+  assert.equal(classifyAuthor({ user: { login: 'kodiak', type: 'User' } }).kind, 'human_or_untagged');
+  assert.equal(classifyAuthor({ user: { login: 'bors-bot', type: 'User' } }).kind, 'coding_agent_bot');
 
   assert.equal(classifyAuthor({ user: { login: 'devin-ai-integration[bot]', type: 'Bot' } }).kind, 'coding_agent_bot');
   assert.equal(classifyAuthor({ user: { login: 'codex-bot', type: 'User' } }).kind, 'coding_agent_bot');

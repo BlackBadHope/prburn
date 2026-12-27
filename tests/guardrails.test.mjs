@@ -80,8 +80,9 @@ test('generateGitHubActionYaml outputs fail-closed workflow with pull_request_re
   assert.match(yml, /opencode/);
   assert.match(yml, /windsurf/);
   assert.match(yml, /depMirrorRe/);
-  assert.match(yml, /dependabot/);
-  assert.match(yml, /if \(depMirrorRe\.test\(uLogin\)\) return false;/);
+  assert.match(yml, /\^\(dependabot/);
+  assert.match(yml, /targetPr\.user\?\.type === 'Bot'/);
+  assert.match(yml, /if \(isDepOrMirrorBot\(targetPr\)\) return false;/);
   assert.match(yml, /aiBranchRe/);
   assert.match(yml, /CHANGES_REQUESTED/);
   assert.match(yml, /else core\.setFailed\(msg\);/);

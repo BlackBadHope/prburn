@@ -231,10 +231,14 @@ jobs:
 
             const repoOwnerLower = (context.repo.owner || '').toLowerCase();
             const repoNameLower = (context.repo.repo || '').toLowerCase();
-            const isDepOrMirrorBot = (targetPr) => depMirrorRe.test(targetPr.user?.login || '');
+            const isDepOrMirrorBot = (targetPr) => {
+              const uLogin = targetPr.user?.login || '';
+              if (!depMirrorRe.test(uLogin)) return false;
+              return targetPr.user?.type === 'Bot' || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
+            };
             const classifyPrBotOrAi = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
-              if (depMirrorRe.test(uLogin)) return false;
+              if (isDepOrMirrorBot(targetPr)) return false;
               const uBody = (targetPr.body || '').slice(0, 4000);
               const uBranch = targetPr.head?.ref || '';
               if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || aiBodyRe.test(uBody)) return true;

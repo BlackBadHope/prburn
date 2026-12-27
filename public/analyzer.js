@@ -22,7 +22,7 @@ export const MAX_FILES_PER_PR = 300;
 export const MAX_HUNK_PAIRWISE_CHECKS = 25000;
 
 export const DEP_OR_MIRROR_BOT_SOURCE =
-  '(^dependabot|^renovate|^copyberry|^copybara|^mergify|^kodiak|^bors|^release-please|^changesets|^greenkeeper|^snyk-bot|^pre-commit-ci|^imgbot|^allcontributors)';
+  '^(dependabot(-preview)?\\[bot\\]|renovate\\[bot\\]|renovate-bot|copyberry\\[bot\\]|copybara(-service)?\\[bot\\]|copybara-github|mergify\\[bot\\]|kodiak\\[bot\\]|bors\\[bot\\]|release-please\\[bot\\]|changesets(-bot)?\\[bot\\]|greenkeeper\\[bot\\]|snyk-bot|pre-commit-ci\\[bot\\]|imgbot\\[bot\\]|allcontributors\\[bot\\])$';
 export const AGENT_BOT_LOGIN_SOURCE =
   '(\\[bot\\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode|^gemini|^cline|^roo|^windsurf)';
 export const AGENT_BRANCH_REF_SOURCE =
@@ -191,7 +191,8 @@ export function classifyAuthor(pr, repoName = '') {
   const ref = String(safePr.head?.ref || safePr.branch || '');
   const body = String(safePr.body || '').slice(0, 4000);
 
-  if (DEP_OR_MIRROR_BOT_RE.test(login)) {
+  const isLegacyDepMachineAccount = /^(snyk-bot|renovate-bot|copybara-github)$/i.test(login);
+  if (DEP_OR_MIRROR_BOT_RE.test(login) && (userType === 'Bot' || login.endsWith('[bot]') || isLegacyDepMachineAccount)) {
     return { kind: 'dep_or_mirror_bot', signal: `mirror_dep:${login}` };
   }
   if (userType === 'Bot' || BOT_LOGIN_RE.test(login)) {
