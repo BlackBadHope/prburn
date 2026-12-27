@@ -791,9 +791,15 @@ function sanitizePrebuiltReport(raw, assumptions) {
     s.non_mirror_prs !== undefined && s.non_mirror_prs !== null
       ? Math.max(0, Math.round(Number(s.non_mirror_prs) || 0))
       : Math.max(0, totalFetched - excludedMirrors);
-  const rawWindow = Number.isFinite(Number(s.raw_window_days ?? s.sample_window_days))
-    ? clampNum(s.raw_window_days ?? s.sample_window_days, 0.1, MAX_WINDOW_DAYS, assumptions.windowDaysFallback)
-    : assumptions.windowDaysFallback;
+  const rawWindowCandidate = s.raw_window_days ?? s.sample_window_days;
+  const rawWindow =
+    rawWindowCandidate !== null &&
+    rawWindowCandidate !== undefined &&
+    rawWindowCandidate !== '' &&
+    Number.isFinite(Number(rawWindowCandidate)) &&
+    Number(rawWindowCandidate) > 0
+      ? clampNum(rawWindowCandidate, 0.1, MAX_WINDOW_DAYS, assumptions.windowDaysFallback)
+      : assumptions.windowDaysFallback;
   const zombieSample = Math.max(0, Math.round(Number(fo.zombie_green_sample_size) || 0));
   const zombiePct =
     zombieSample > 0 && fo.zombie_green_pct !== null && fo.zombie_green_pct !== undefined

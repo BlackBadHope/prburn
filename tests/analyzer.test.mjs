@@ -416,6 +416,18 @@ test('DoS & date hardening: parseOfflinePayload caps >2000 PRs and normalizes an
   });
   assert.match(nonIso.analyzed_at_utc, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(nonIso.analyzed_at_utc.includes('foo'), false);
+
+  for (const badWin of [null, '', 0, -5, undefined]) {
+    const fallbackWin = parseOfflinePayload({
+      repo: 'acme/win-fallback',
+      sample: { total_prs_fetched: 5, non_mirror_prs: 5, closed_unmerged_in_sample: 1, raw_window_days: badWin },
+      agent_footprint: { agent_or_bot_prs: 1, agent_share_pct: 20, agent_abandon_rate: 0.2, overall_abandon_rate: 0.2 },
+      forensics: { explicit_reverts: 0, churned_pr_count: 0, zombie_green_sample_size: 0, zombie_green_pct: null },
+    });
+    assert.equal(fallbackWin.sample.raw_window_days, 30, `Expected 30d fallback for badWin=${String(badWin)}`);
+    assert.equal(fallbackWin.burn.window_capped, false);
+    assert.equal(fallbackWin.burn.monthly_scale_factor, 1);
+  }
 });
 
 test('fetchGitHubRepoForensics paginates /reviews past 100 items so page-2 approvals are not dropped', async () => {
