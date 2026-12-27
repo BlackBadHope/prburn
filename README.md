@@ -1,26 +1,66 @@
 # PRBurn — Live AI-PR Slop, CI Burn & Agent Guardrail Auditor
 
-Zero-dependency, client-side forensic workbench that audits decided GitHub pull requests (`state=closed`, sorted by `created`) for:
+**Live Workbench (Zero Login):** [https://prburn.pages.dev](https://prburn.pages.dev)
 
-- **Coding-Agent & AI-PR Footprint** (excluding dependency/mirror bots such as Dependabot, Renovate, Copybara, and Mergify from scoring, thrash, and burn calculations)
-- **Abandoned / Closed-Unmerged PR Waste** (separate reviewer triage weights for coding-agent PRs vs external/human PRs)
-- **48-Hour Merged Hunk-Overlap Thrashing Loops** (±5 lines on non-lockfile diffs across merged non-mirror PRs ordered by `merged_at`)
-- **Explicit Revert Density**
-- **Zombie-Green Unreviewed Merges** (merged non-mirror PRs whose latest decisive review state from every non-author human reviewer is not `APPROVED`; small merged samples `n < 10` are confidence-damped, and `0` merged diffs display `N/A` with remaining weights renormalized)
-- **Transparent Observed & Bounded Monthly Burn** (unscaled observed sample waste directly from inspected PRs, plus a 7-day-floor bounded monthly run-rate capped at 4.3× to prevent sub-day burst over-extrapolation)
+Zero-dependency, client-side forensic workbench that audits decided GitHub pull requests (`state=closed`, sorted by `created`) for AI-agent slop, hunk-overlap thrashing loops, Zombie-Green unreviewed merges, and CI + reviewer burn — then emits drop-in GitHub Actions and local pre-commit guardrails.
 
-Then generates tailored, drop-in guardrails:
-1. `.github/workflows/prburn-gate.yml` (fail-closed diff budget, paginated 24h loop breaker with 500-PR truncation warning, canonical coding-agent + branch detection, and latest-state human approval gate on both `pull_request` and `pull_request_review` — enforced across all PRs by default)
-2. `scripts/prburn-precommit.sh` (strict POSIX sh / POSIX ERE Anti-Theater local pre-commit check — advisory developer ergonomics; always pair with server-side branch-protected `prburn-gate.yml`)
-3. Self-reported XML-escaped Forensic SVG Badge (+ self-contained stateless Cloudflare Pages `/api/badge` renderer supporting numeric `0..100` or `slop=na` for unscored repos; stateless query-param badges are self-reported, not server-attested)
-4. Copyable Markdown Report Card with strict GitHub PR URL, origin, and GFM autolink sanitization
+## Live Empirical Benchmark (Dec 27, 2026)
 
-## Architecture
+Audited **800 decided PRs** across **8 flagship AI-coding repositories** (`658` non-mirror PRs scored, `142` dependency/mirror bots excluded, `174` detailed PR diffs inspected, `2026-12-27T04:08:49Z` snapshot from [`public/benchmarks.json`](./public/benchmarks.json)):
+
+- **Scored / Flagship Repos:** `7 / 8` (`openai/codex` is 100% mirror-bot sync PRs in its recent 100-PR window and is transparently shown as `N/A`)
+- **Aggregate Observed Sample Waste (unscaled):** `$4,388` across the inspected closed PRs
+- **Aggregate Bounded Monthly Burn (scored cohort):** `$5,655/mo` (sub-7d high-velocity windows capped at `4.286×`)
+- **Aggregate Forensics:** `330` closed-unmerged PRs · `11` 48h merged hunk-overlap thrash pairs · `2` explicit reverts · `81/132` Zombie-Green unreviewed merges · avg Slop Index `32/100`
+
+| Repository | Non-Mirror PRs | Window (Scale) | AI / Bot PRs | Abandoned | Reverts | 48h Hunk Thrash | Zombie-Green | Slop Index | Observed Waste | Bounded Burn / mo |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `anomalyco/opencode` | `100/100` | `2.0d` (`4.29×` cap) | `41` (`41.0%`) | `26.0%` | `0` | `6` | `100%` (`25/25`) | `43` (C) | `$641` | `$2,749/mo` |
+| `continuedev/continue` | `99/100` | `185.3d` (`0.16×`) | `20` (`20.2%`) | `94.9%` | `0` | `0` | `100%` (`5/5 · low-n`) | `41` (C) | `$1,025` | `$166/mo` |
+| `openclaw/openclaw` | `98/100` | `0.4d` (`4.29×` cap) | `12` (`12.2%`) | `10.2%` | `1` | `2` | `100%` (`25/25`) | `36` (C) | `$340` | `$1,458/mo` |
+| `Aider-AI/aider` | `100/100` | `243.4d` (`0.12×`) | `18` (`18.0%`) | `98.0%` | `0` | `0` | `100%` (`2/2 · low-n`) | `35` (C) | `$1,053` | `$130/mo` |
+| `cline/cline` | `95/100` | `52.4d` (`0.57×`) | `8` (`8.4%`) | `49.5%` | `1` | `1` | `28%` (`7/25`) | `27` (B) | `$619` | `$355/mo` |
+| `OpenHands/OpenHands` | `66/100` | `7.9d` (`3.80×`) | `17` (`25.8%`) | `4.5%` | `0` | `2` | `68%` (`17/25`) | `23` (B) | `$182` | `$690/mo` |
+| `anthropics/claude-code` | `100/100` | `147.6d` (`0.20×`) | `6` (`6.0%`) | `52.0%` | `0` | `0` | `0%` (`0/25`) | `21` (B) | `$528` | `$107/mo` |
+| `openai/codex` | `0/100` (`100` mirrors excl.) | `4.1d` | `0` (`0%`) | `0%` | `0` | `0` | `N/A` (`0/0`) | `N/A` | `$0` | `$0/mo` |
+
+> Every number is live-recalculable in the browser at [https://prburn.pages.dev](https://prburn.pages.dev) with transparent CI runner rate (`$0.016/min`), CI duration (`14 min`), and reviewer hourly cost (`$115/hr`) sliders.
+
+## Methodology & Guardrails
+
+PRBurn measures five concrete forensic signals from decided pull requests:
+
+- **Coding-Agent & AI-PR Footprint:** Separates coding-agent bots/branches/co-author trailers from dependency/mirror bots (Dependabot, Renovate, Copybara, Mergify, etc., which are excluded from scoring, thrash, and burn).
+- **Abandoned / Closed-Unmerged PR Waste:** Separate reviewer triage weights for coding-agent PRs vs external/human PRs.
+- **48-Hour Merged Hunk-Overlap Thrashing Loops:** Exact diff-hunk overlap (`±5` lines) on non-lockfile files across merged non-mirror PRs ordered by `merged_at`.
+- **Explicit Revert Density:** Reverts detected in merged/closed non-mirror PR titles.
+- **Zombie-Green Unreviewed Merges:** Merged non-mirror PRs whose latest decisive review state from every non-author human reviewer is not `APPROVED` (paginated across up to 300 reviews per PR; small merged samples `n < 10` are confidence-damped `min(1, n/10)`, and `0` merged diffs display `N/A` with remaining weights renormalized).
+- **Transparent Observed & Bounded Monthly Burn:** Exact unscaled observed sample waste from inspected PRs, plus a 7-day-floor bounded monthly run-rate capped at `4.286×` (`30 / max(7, raw_window_days)`), with slow `>90d` windows down-scaled honestly up to `3650d`.
+
+Tailored, drop-in guardrails generated directly in the browser:
+
+1. **`.github/workflows/prburn-gate.yml`** — Fail-closed diff budget, paginated 24h loop breaker (500-PR safety cap with truncation warning), canonical coding-agent + dep/mirror-bot exclusion parity, and latest-state human approval gate on both `pull_request` and `pull_request_review` (`ENFORCE_HUMAN_REVIEW_SCOPE="all"` by default).
+2. **`scripts/prburn-precommit.sh`** — Strict POSIX `sh` / POSIX ERE Anti-Theater local pre-commit check (advisory developer ergonomics; preserves leading `+` lines and detects hyphenated `sk-` keys; always pair with server-side branch-protected `prburn-gate.yml`).
+3. **Forensic SVG Badge** — Self-reported XML-escaped SVG rendered locally or via stateless Cloudflare Pages `/api/badge` (`slop=0..100` or `slop=na` for unscored repos; stateless query-param badges are self-reported, not server-attested).
+4. **Copyable Markdown Report Card** — Strict GitHub PR URL, canonical origin, and GFM autolink sanitization.
+
+## Managed Control Plane & Paid Plans
+
+Start free with the live browser X-Ray or upgrade to continuous multi-repo enforcement via Integrity Harness Cloud (powered by live Creem checkout):
+
+| Plan | Price | Scope | Link |
+|---|---:|---|---|
+| **PRBurn Local X-Ray** | `$0` forever | Instant client-side GitHub X-Ray, offline JSON analyzer, downloadable CI + pre-commit guardrails | [Run Live Scan](https://prburn.pages.dev/#scanner) |
+| **Integrity Harness Cloud — Pro** | `$49/mo` | Continuous multi-repo PR slop & hunk-thrash circuit breakers, Zombie-Green enforcement, weekly burn telemetry | [Start Pro ($49/mo)](https://www.creem.io/product/prod_5bmtq9jfGJRYYdafSPO0N3) |
+| **Integrity Harness Cloud — Team** | `$249/mo` | Org-wide agent governance across Claude Code, Codex, Cursor & CI bots, spend caps, compliance receipts | [Start Team ($249/mo)](https://www.creem.io/product/prod_4Wxomxb6RNjMzwblxKPkNe) |
+| **5-Day AI Slop Audit (+30d Team)** | `$1,500` one-time | Fixed-scope 90-day repo forensics + custom guardrail PR + 30 days of Team (100% refund if zero waste found) | [Book 5-Day Audit ($1,500)](https://www.creem.io/product/prod_22iLsWuuHUdHmTNwYABzs5) |
+
+## Architecture & Security
 
 - **Zero runtime npm dependencies** (`package.json` ships zero `dependencies` / `devDependencies`).
 - **Isomorphic ESM engine:** `public/analyzer.js` and `public/guardrails.js` run identically in Node.js 22+ and modern browsers.
 - **Privacy-first client-side scanning:** Live GitHub scans call `https://api.github.com` directly from the visitor's browser. Optional read-only PATs live strictly in JS memory (`autocomplete="new-password"`, cleared on `pagehide`/`beforeunload`, never persisted).
-- **100% Offline Analyzer:** Drag-and-drop or paste GitHub PR JSON exports for zero-egress private-repo analysis with full-payload retention and strict report allowlisting.
+- **100% Offline Analyzer:** Drag-and-drop or paste GitHub PR JSON exports for zero-egress private-repo analysis with full-payload retention, 2,000-PR DoS cap, pairwise hunk cap, strict ISO-8601 date normalization, and report allowlisting.
 - **Strict security hardening:** Zero `innerHTML` / `eval` / inline scripts or styles, strict CSP in `public/_headers`, and stateless zero-SSRF Cloudflare Pages Functions with `functions/_middleware.js` security headers and `GET`/`HEAD` method enforcement.
 
 ## Local Commands
@@ -39,7 +79,7 @@ npm test
 ## Deploying to Cloudflare Pages
 
 ```bash
-wrangler pages deploy public
+wrangler pages deploy public --project-name prburn --branch main
 ```
 
 ## License
