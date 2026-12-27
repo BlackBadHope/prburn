@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PRBurn — Live AI-PR Slop, CI Burn &amp; Agent Guardrail Auditor</title>
+  <meta name="description" content="Measure real AI-PR slop, 48h hunk-overlap thrashing loops, Zombie-Green unreviewed merges, and monthly CI + reviewer burn across GitHub repositories — 100% client-side.">
+  <meta property="og:title" content="PRBurn — Live AI-PR Slop, CI Burn &amp; Agent Guardrail Auditor">
+  <meta property="og:description" content="Empirical PR forensics across flagship AI coding repos plus instant client-side GitHub X-Ray and drop-in CI killswitches.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/og-card.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to forensic workbench</a>
+
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#top" aria-label="PRBurn home">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28">
+        <span class="brand-name">PRBurn</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary sections">
+        <a href="#leaderboard">Leaderboard</a>
+        <a href="#scanner">Live X-Ray</a>
+        <a href="#offline">Offline Drop</a>
+        <a href="#guardrails">Guardrails</a>
+        <a href="#pricing">Control Plane</a>
+      </nav>
+      <div class="header-meta">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="benchmark-stamp" class="mono-meta">Loading live snapshot…</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero-band">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <h1>Measure AI-PR slop, hunk thrashing, and CI burn — live from GitHub diffs.</h1>
+          <p class="hero-lead">
+            Coding agents open pull requests faster than humans review them. PRBurn audits real GitHub pull requests for
+            abandoned AI PR waste, 48-hour hunk-overlap rework loops, explicit reverts, and Zombie-Green unreviewed merges,
+            then emits drop-in GitHub Actions and pre-commit killswitches.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#scanner">Scan Any GitHub Repo</a>
+            <a class="btn btn-secondary" href="#leaderboard">Inspect Flagship Leaderboard</a>
+          </div>
+        </div>
+
+        <aside class="telemetry-panel" aria-label="Live flagship benchmark summary">
+          <div class="telemetry-head">
+            <span class="panel-title">Live Empirical Snapshot</span>
+            <span id="telemetry-window" class="mono-meta">Zero login required</span>
+          </div>
+          <dl class="telemetry-grid">
+            <div class="telemetry-cell"><dt>Flagship AI Repos</dt><dd id="agg-repos" class="num">—</dd></div>
+            <div class="telemetry-cell"><dt>Real PRs Audited</dt><dd id="agg-prs" class="num">—</dd></div>
+            <div class="telemetry-cell"><dt>Closed-Unmerged Waste</dt><dd id="agg-abandoned" class="num num-alert">—</dd></div>
+            <div class="telemetry-cell"><dt>48h Hunk Thrash Pairs</dt><dd id="agg-thrash" class="num num-warn">—</dd></div>
+            <div class="telemetry-cell telemetry-cell-wide"><dt>Estimated Aggregate Burn (8 Repos)</dt><dd id="agg-burn" class="num num-burn">—</dd></div>
+          </dl>
+          <p class="telemetry-foot">Every figure links directly to real GitHub PRs. Dependency/mirror bots and lockfiles are excluded.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="assumptions-band" aria-label="Transparent CI and reviewer cost model">
+      <div class="shell assumptions-bar">
+        <div class="assumptions-title-wrap">
+          <h2>Transparent Burn Cost Model</h2>
+          <p id="formula-summary" class="mono-meta">Adjust runner and review rates to recalculate every estimate live.</p>
+        </div>
+        <div class="slider-group">
+          <label class="slider-control" for="slider-ci-cost">
+            <span class="slider-label-row"><span>CI Runner Rate</span><strong id="val-ci-cost" class="mono-num">$0.016/min</strong></span>
+            <input id="slider-ci-cost" type="range" min="0.004" max="0.080" step="0.002" value="0.016">
+          </label>
+          <label class="slider-control" for="slider-ci-min">
+            <span class="slider-label-row"><span>CI Duration / Run</span><strong id="val-ci-min" class="mono-num">14 min</strong></span>
+            <input id="slider-ci-min" type="range" min="4" max="60" step="2" value="14">
+          </label>
+          <label class="slider-control" for="slider-rev-hr">
+            <span class="slider-label-row"><span>Reviewer Rate</span><strong id="val-rev-hr" class="mono-num">$115/hr</strong></span>
+            <input id="slider-rev-hr" type="range" min="40" max="250" step="5" value="115">
+          </label>
+          <button id="btn-reset-assumptions" type="button" class="btn btn-quiet">Reset Defaults</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="leaderboard" class="section-band">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <h2>Flagship AI-Coding Repo Leaderboard</h2>
+            <p class="section-sub">Select any repository row to open its PR-level forensic X-Ray, revert evidence, and thrashing hotspot files.</p>
+          </div>
+          <div class="table-controls">
+            <label class="sr-only" for="leaderboard-filter">Filter repositories</label>
+            <input id="leaderboard-filter" class="input-field input-compact" type="search" placeholder="Filter repo name…" autocomplete="off">
+            <div class="sort-bar" role="group" aria-label="Sort leaderboard by metric">
+              <button type="button" class="sort-btn is-active" data-sort="slop">Slop Index</button>
+              <button type="button" class="sort-btn" data-sort="burn">Burn $/mo</button>
+              <button type="button" class="sort-btn" data-sort="agent">AI/Bot %</button>
+              <button type="button" class="sort-btn" data-sort="zombie">Zombie %</button>
+              <button type="button" class="sort-btn" data-sort="reverts">Reverts</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="leaderboard-status" class="status-banner is-hidden" role="status" aria-live="polite"></div>
+
+        <div class="table-frame">
+          <table class="forensic-table" aria-describedby="leaderboard-caption">
+            <caption id="leaderboard-caption" class="sr-only">Live forensic metrics across benchmarked AI-coding repositories</caption>
+            <thead>
+              <tr>
+                <th scope="col">Repository</th>
+                <th scope="col" class="col-num">Slop Index</th>
+                <th scope="col" class="col-num">AI / Bot PRs</th>
+                <th scope="col" class="col-num">Abandoned Rate</th>
+                <th scope="col" class="col-num">Reverts</th>
+                <th scope="col" class="col-num">48h Hunk Thrash</th>
+                <th scope="col" class="col-num">Zombie-Green</th>
+                <th scope="col" class="col-num">Est. Burn / mo</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboard-body">
+              <tr><td colspan="8" class="empty-cell">Loading empirical benchmark dataset…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <article id="xray-detail" class="xray-panel" aria-live="polite">
+          <div class="xray-header">
+            <div>
+              <div class="xray-title-row">
+                <h3 id="xray-repo-name">Select a repository</h3>
+                <span id="xray-source-badge" class="pill pill-neutral">Benchmark</span>
+                <span id="xray-grade-badge" class="pill pill-neutral">—</span>
+              </div>
+              <p id="xray-meta-line" class="mono-meta">Waiting for forensic report…</p>
+            </div>
+            <div class="xray-header-actions">
+              <a id="xray-github-link" class="btn btn-quiet is-hidden" href="https://github.com" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+              <button id="btn-xray-guardrails" type="button" class="btn btn-primary">Generate Guardrails for Repo</button>
+            </div>
+          </div>
+
+          <div class="xray-summary-strip">
+            <div class="xray-stat"><span class="stat-label">Slop Index</span><strong id="xray-slop" class="stat-val num">—</strong><span id="xray-verdict" class="stat-note">—</span></div>
+            <div class="xray-stat"><span class="stat-label">Est. Monthly Burn</span><strong id="xray-burn-mo" class="stat-val num num-alert">—</strong><span id="xray-burn-yr" class="stat-note">—</span></div>
+            <div class="xray-stat"><span class="stat-label">AI / Bot Footprint</span><strong id="xray-agent-share" class="stat-val num">—</strong><span id="xray-agent-detail" class="stat-note">—</span></div>
+            <div class="xray-stat"><span class="stat-label">Zombie-Green Merges</span><strong id="xray-zombie" class="stat-val num">—</strong><span id="xray-zombie-detail" class="stat-note">—</span></div>
+            <div class="xray-stat"><span class="stat-label">Net / Gross Merged</span><strong id="xray-net-gross" class="stat-val num">—</strong><span id="xray-alpha" class="stat-note">—</span></div>
+          </div>
+
+          <div class="xray-breakdown-grid">
+            <section class="xray-subpanel">
+              <h4>Slop Index Formula Breakdown (0–100)</h4>
+              <div class="meter-list">
+                <div class="meter-row">
+                  <div class="meter-labels"><span>Abandoned / Closed-Unmerged Waste (max 30)</span><strong id="comp-waste-val" class="mono-num">0 / 30</strong></div>
+                  <meter id="comp-waste-meter" min="0" max="30" low="10" high="20" optimum="0" value="0"></meter>
+                </div>
+                <div class="meter-row">
+                  <div class="meter-labels"><span>48h Endogenous Hunk Thrash (max 25)</span><strong id="comp-thrash-val" class="mono-num">0 / 25</strong></div>
+                  <meter id="comp-thrash-meter" min="0" max="25" low="8" high="16" optimum="0" value="0"></meter>
+                </div>
+                <div class="meter-row">
+                  <div class="meter-labels"><span>Explicit Revert Density (max 20)</span><strong id="comp-reverts-val" class="mono-num">0 / 20</strong></div>
+                  <meter id="comp-reverts-meter" min="0" max="20" low="6" high="12" optimum="0" value="0"></meter>
+                </div>
+                <div class="meter-row">
+                  <div class="meter-labels"><span>Zombie-Green Unreviewed Merges (max 25)</span><strong id="comp-zombie-val" class="mono-num">0 / 25</strong></div>
+                  <meter id="comp-zombie-meter" min="0" max="25" low="8" high="16" optimum="0" value="0"></meter>
+                </div>
+              </div>
+            </section>
+
+            <section class="xray-subpanel">
+              <h4>Monthly Burn Decomposition</h4>
+              <dl class="ledger-list">
+                <div class="ledger-row"><dt>Wasted CI on Closed-Unmerged PRs</dt><dd id="burn-ci-abandoned" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Reviewer Triage on Abandoned PRs</dt><dd id="burn-rev-abandoned" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Revert &amp; Hunk-Thrash Rework (2.2x)</dt><dd id="burn-rework" class="mono-num">—</dd></div>
+                <div class="ledger-row ledger-total"><dt>Projected Monthly Burn</dt><dd id="burn-total-ledger" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Projected PR Velocity</dt><dd id="burn-velocity" class="mono-num">—</dd></div>
+              </dl>
+            </section>
+          </div>
+
+          <div class="evidence-grid">
+            <section class="evidence-col"><h4>Explicit Reverts in Sample</h4><ul id="evidence-reverts" class="evidence-list"></ul></section>
+            <section class="evidence-col"><h4>48h Hunk-Overlap Thrash Loops</h4><ul id="evidence-oscillations" class="evidence-list"></ul></section>
+            <section class="evidence-col"><h4>Thrashing Files &amp; Abandoned AI PRs</h4><ul id="evidence-hotspots" class="evidence-list"></ul></section>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="scanner" class="section-band section-alt">
+      <div class="shell workbench-grid">
+        <div class="workbench-panel">
+          <h2>Live Client-Side GitHub X-Ray</h2>
+          <p class="section-sub">Queries <code>api.github.com</code> directly from your browser. No server proxy, no shared IP rate limits, and zero backend data storage.</p>
+
+          <form id="live-scan-form" class="scan-form" novalidate>
+            <div class="input-row">
+              <label class="sr-only" for="repo-input">GitHub repository (owner/repo)</label>
+              <input id="repo-input" class="input-field" type="text" placeholder="owner/repo or https://github.com/owner/repo" autocomplete="off" spellcheck="false" required>
+              <button id="btn-live-scan" type="submit" class="btn btn-primary">Run Live X-Ray</button>
+            </div>
+            <div class="quick-examples" aria-label="Quick repository examples">
+              <span class="mono-meta">Try:</span>
+              <button type="button" class="chip-btn" data-repo="vercel/next.js">vercel/next.js</button>
+              <button type="button" class="chip-btn" data-repo="astral-sh/ruff">astral-sh/ruff</button>
+              <button type="button" class="chip-btn" data-repo="langchain-ai/langchain">langchain-ai/langchain</button>
+            </div>
+            <details class="token-drawer">
+              <summary>Optional: Read-only GitHub PAT (in-memory only, raises limit to 5,000 req/hr)</summary>
+              <div class="token-drawer-body">
+                <p class="token-warning">Kept strictly in JS memory for this tab. Never written to <code>localStorage</code>, cookies, or any backend — sent only to <code>https://api.github.com</code>.</p>
+                <div class="token-row">
+                  <label class="sr-only" for="pat-input">Temporary GitHub personal access token</label>
+                  <input id="pat-input" class="input-field" type="password" placeholder="github_pat_… (read-only)" autocomplete="off" spellcheck="false">
+                  <button id="btn-clear-pat" type="button" class="btn btn-quiet">Clear Token</button>
+                </div>
+              </div>
+            </details>
+          </form>
+
+          <div id="live-scan-status" class="status-banner is-hidden" role="status" aria-live="polite"></div>
+          <p id="rate-limit-meta" class="mono-meta is-hidden"></p>
+        </div>
+
+        <div id="offline" class="workbench-panel">
+          <h2>100% Offline PR JSON Analyzer</h2>
+          <p class="section-sub">Drop a GitHub PR JSON export or paste PR JSON below for zero-egress local analysis of private repositories.</p>
+
+          <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop a PR JSON file here or press Enter to browse">
+            <input id="offline-file-input" class="sr-only" type="file" accept=".json,application/json">
+            <strong>Drop GitHub PR JSON here</strong>
+            <span class="mono-meta">or click to browse local .json file (max 15 MB · processed in memory)</span>
+          </div>
+
+          <label class="sr-only" for="offline-json-text">Paste GitHub PR JSON</label>
+          <textarea id="offline-json-text" class="json-textarea" rows="5" placeholder='Paste JSON array of GitHub PR objects or { "repo": "org/app", "prs": [...] }…' spellcheck="false"></textarea>
+
+          <div class="offline-actions">
+            <button id="btn-analyze-offline" type="button" class="btn btn-primary">Analyze Locally (0 Network)</button>
+            <button id="btn-load-sample-offline" type="button" class="btn btn-quiet">Load Sample Offline Dump</button>
+          </div>
+          <div id="offline-status" class="status-banner is-hidden" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="guardrails" class="section-band">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <h2>Guardrail &amp; Killswitch Fix-Pack Generator</h2>
+            <p class="section-sub">Thresholds adapt automatically to the selected repository's slop index, hotspot files, and Zombie-Green rate.</p>
+          </div>
+          <div class="guardrail-selectors">
+            <label class="select-wrap" for="guardrail-repo-select">
+              <span class="mono-meta">Target Repo</span>
+              <select id="guardrail-repo-select" class="input-field input-compact"></select>
+            </label>
+          </div>
+        </div>
+
+        <div class="stack-picker" role="group" aria-label="Choose your coding agent stack">
+          <button type="button" class="stack-btn is-active" data-stack="claude-code">Claude Code</button>
+          <button type="button" class="stack-btn" data-stack="codex">OpenAI Codex</button>
+          <button type="button" class="stack-btn" data-stack="cursor">Cursor Agent</button>
+          <button type="button" class="stack-btn" data-stack="antigravity">Antigravity</button>
+          <button type="button" class="stack-btn" data-stack="github-actions">GitHub Actions / Bots</button>
+        </div>
+
+        <div class="fixpack-frame">
+          <div class="tab-bar" role="tablist" aria-label="Generated guardrail artifacts">
+            <button id="tab-yaml" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-yaml" data-tab="yaml">.github/workflows/prburn-gate.yml</button>
+            <button id="tab-precommit" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-precommit" data-tab="precommit">scripts/prburn-precommit.sh</button>
+            <button id="tab-badge" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-badge" data-tab="badge">Forensic SVG Badge</button>
+            <button id="tab-markdown" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-markdown" data-tab="markdown">Markdown Report Card</button>
+          </div>
+
+          <div id="panel-yaml" class="tab-panel" role="tabpanel" aria-labelledby="tab-yaml">
+            <div class="artifact-toolbar">
+              <span class="mono-meta">Blocks runaway AI diff dumps, 24h bot PR storms, duplicate CI runs &amp; Zombie-Green merges.</span>
+              <div class="toolbar-btns">
+                <button id="btn-copy-yaml" type="button" class="btn btn-quiet">Copy YAML</button>
+                <button id="btn-dl-yaml" type="button" class="btn btn-primary">Download prburn-gate.yml</button>
+              </div>
+            </div>
+            <pre class="code-box"><code id="out-yaml"></code></pre>
+          </div>
+
+          <div id="panel-precommit" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-precommit">
+            <div class="artifact-toolbar">
+              <span class="mono-meta">Blocks test-skip theater, lint disables, credential leaks, and oversized unreviewable diffs before push.</span>
+              <div class="toolbar-btns">
+                <button id="btn-copy-precommit" type="button" class="btn btn-quiet">Copy Script</button>
+                <button id="btn-dl-precommit" type="button" class="btn btn-primary">Download prburn-precommit.sh</button>
+              </div>
+            </div>
+            <pre class="code-box"><code id="out-precommit"></code></pre>
+          </div>
+
+          <div id="panel-badge" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-badge">
+            <div class="artifact-toolbar">
+              <span class="mono-meta">XML-escaped static SVG badge plus stateless /api/badge README embed.</span>
+              <div class="toolbar-btns">
+                <button id="btn-copy-badge-md" type="button" class="btn btn-quiet">Copy README Snippet</button>
+                <button id="btn-dl-badge" type="button" class="btn btn-primary">Download prburn-badge.svg</button>
+              </div>
+            </div>
+            <div class="badge-stage">
+              <img id="badge-preview-img" alt="PRBurn forensic score SVG badge preview">
+              <p class="mono-meta">Embed in README.md:</p>
+              <pre class="code-box code-box-compact"><code id="out-badge-md"></code></pre>
+            </div>
+          </div>
+
+          <div id="panel-markdown" class="tab-panel is-hidden" role="tabpanel" aria-labelledby="tab-markdown">
+            <div class="artifact-toolbar">
+              <span class="mono-meta">Ready to paste into GitHub PR comments, engineering RFCs, Slack, or Show HN.</span>
+              <div class="toolbar-btns">
+                <button id="btn-copy-markdown" type="button" class="btn btn-primary">Copy Markdown Card</button>
+              </div>
+            </div>
+            <pre class="code-box"><code id="out-markdown"></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing" class="section-band section-alt">
+      <div class="shell">
+        <div class="section-head">
+          <div>
+            <h2>From Instant X-Ray to Org-Wide Agent Governance</h2>
+            <p class="section-sub">Keep using PRBurn free forever, or upgrade to Integrity Harness Cloud for automated multi-repo enforcement and fixed-scope slop audits.</p>
+          </div>
+          <div id="oss-links-bar" class="oss-links-bar"></div>
+        </div>
+        <div id="pricing-grid" class="pricing-grid" aria-live="polite"><p class="mono-meta">Loading verified plans…</p></div>
+        <div id="pricing-footer-note" class="pricing-foot"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-grid">
+      <div>
+        <strong class="footer-brand">PRBurn Forensic Instrument</strong>
+        <p class="footer-copy">Open-source client-side analyzer (MIT License). All flagship leaderboard metrics are computed directly from public GitHub PR metadata, unified diffs, and review records. Not affiliated with any benchmarked repository.</p>
+      </div>
+      <div class="footer-meta">
+        <p class="mono-meta">Zero cookies · Zero tracking · Zero third-party scripts</p>
+        <p id="footer-methodology" class="mono-meta">Methodology: ±5-line hunk overlap within 48h · dep/mirror bots excluded</p>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

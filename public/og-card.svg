@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="PRBurn — Live AI-PR Slop, CI Burn and Agent Guardrail Auditor">
+  <rect width="1200" height="630" fill="#15171A"/>
+  <rect x="36" y="36" width="1128" height="558" rx="14" fill="#1C1F24" stroke="#2D323A" stroke-width="2"/>
+  <rect x="76" y="84" width="14" height="52" rx="3" fill="#C93B2B"/>
+  <text x="108" y="128" fill="#F5F3EE" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="48" font-weight="800" letter-spacing="-1">PRBurn</text>
+  <text x="76" y="218" fill="#F5F3EE" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="56" font-weight="700" letter-spacing="-1.5">Measure AI-PR Slop &amp; CI Burn</text>
+  <text x="76" y="282" fill="#B6BDC7" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="30" font-weight="400">Live GitHub PR forensics, 48h hunk-thrash loops, Zombie-Green merges &amp; drop-in CI killswitches.</text>
+  <g transform="translate(76, 356)">
+    <rect width="320" height="168" rx="10" fill="#15171A" stroke="#2D323A" stroke-width="1.5"/>
+    <text x="24" y="48" fill="#8C95A2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600">FORENSIC SIGNALS</text>
+    <text x="24" y="96" fill="#F5F3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="700">Hunk Thrash (48h)</text>
+    <text x="24" y="136" fill="#D97B2B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">Reverts · Abandoned PRs</text>
+  </g>
+  <g transform="translate(428, 356)">
+    <rect width="320" height="168" rx="10" fill="#15171A" stroke="#2D323A" stroke-width="1.5"/>
+    <text x="24" y="48" fill="#8C95A2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600">PRIVACY MODEL</text>
+    <text x="24" y="96" fill="#F5F3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="700">100% Client-Side</text>
+    <text x="24" y="136" fill="#43A67C" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">Zero server proxy · Offline drop</text>
+  </g>
+  <g transform="translate(780, 356)">
+    <rect width="344" height="168" rx="10" fill="#15171A" stroke="#C93B2B" stroke-width="1.5"/>
+    <text x="24" y="48" fill="#E36D5E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600">INSTANT FIX-PACK</text>
+    <text x="24" y="96" fill="#F5F3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="700">Actions + Pre-Commit</text>
+    <text x="24" y="136" fill="#F5F3EE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">YAML · Bash · SVG Badge</text>
+  </g>
+</svg>

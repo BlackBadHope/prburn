@@ -1,0 +1,101 @@
+{
+  "schema_version": "1.0.0",
+  "verified_at_utc": "2026-12-27T03:15:43Z",
+  "currency": "USD",
+  "support_email": "support@integrityharness.dev",
+  "activation_url": "https://integrityharness.dev/activate",
+  "oss_links": [
+    {
+      "id": "integrity-harness-oss",
+      "label": "Integrity Harness OSS",
+      "url": "https://github.com/BlackBadHope/integrity-harness",
+      "summary": "Open-source guardrail policies and local verification scripts."
+    },
+    {
+      "id": "causal-damper-oss",
+      "label": "Causal Damper OSS",
+      "url": "https://github.com/BlackBadHope/causal-damper",
+      "summary": "Open-source PR churn, hunk-overlap, and revert forensic analyzer."
+    }
+  ],
+  "tiers": [
+    {
+      "id": "free-xray",
+      "name": "PRBurn Local X-Ray",
+      "price_display": "$0",
+      "billing_period": "forever",
+      "badge": "Open & Client-Side",
+      "featured": false,
+      "summary": "Instant client-side GitHub X-Ray, offline PR JSON analyzer, and copy-paste GitHub Actions + pre-commit guardrails.",
+      "features": [
+        "Live benchmark leaderboard across 8 flagship AI repos",
+        "Client-side GitHub repo scanner (zero server proxy)",
+        "100% offline JSON drop analyzer with zero egress",
+        "Downloadable .github/workflows/prburn-gate.yml, pre-commit hook & SVG badge"
+      ],
+      "cta_label": "Run Live Scan Above",
+      "cta_url": "#scanner",
+      "external": false
+    },
+    {
+      "id": "integrity-pro",
+      "product_id": "prod_5bmtq9jfGJRYYdafSPO0N3",
+      "name": "Integrity Harness Cloud — Pro",
+      "price_usd": 49,
+      "price_display": "$49",
+      "billing_period": "/ month",
+      "badge": "Solo & Small Teams",
+      "featured": false,
+      "summary": "Continuous multi-repo PR slop & CI burn enforcement with automated circuit breakers and weekly burn telemetry.",
+      "features": [
+        "Automated PR slop & hunk-thrash circuit breaker on every pull request",
+        "Zombie-Green unreviewed merge enforcement across branches",
+        "Continuous CI burn ledger and weekly anomaly alerts",
+        "Instant license activation via integrityharness.dev/activate"
+      ],
+      "cta_label": "Start Pro ($49/mo)",
+      "cta_url": "https://www.creem.io/product/prod_5bmtq9jfGJRYYdafSPO0N3",
+      "external": true
+    },
+    {
+      "id": "integrity-team",
+      "product_id": "prod_4Wxomxb6RNjMzwblxKPkNe",
+      "name": "Integrity Harness Cloud — Team",
+      "price_usd": 249,
+      "price_display": "$249",
+      "billing_period": "/ month",
+      "badge": "Recommended for Engineering Orgs",
+      "featured": true,
+      "summary": "Organization-wide agent governance control plane covering Claude Code, Codex, Cursor, and CI bots across all repositories.",
+      "features": [
+        "Org-wide repo coverage & shared CODEOWNERS anti-slop policy packs",
+        "Per-agent CI spend caps, loop killswitches, and revert root-cause logs",
+        "Audit-ready compliance receipts for human-verified production merges",
+        "Priority onboarding and custom workflow rule tuning"
+      ],
+      "cta_label": "Start Team ($249/mo)",
+      "cta_url": "https://www.creem.io/product/prod_4Wxomxb6RNjMzwblxKPkNe",
+      "external": true
+    },
+    {
+      "id": "ai-slop-audit",
+      "product_id": "prod_22iLsWuuHUdHmTNwYABzs5",
+      "name": "5-Day AI Slop Audit (+30d Team)",
+      "price_usd": 1500,
+      "price_display": "$1,500",
+      "billing_period": "one-time",
+      "badge": "100% Refund Guarantee",
+      "featured": false,
+      "summary": "Fixed-scope forensic teardown of your last 90 days of PRs, CI runners, and coding-agent loops — plus 30 days of Team included.",
+      "features": [
+        "Deep 90-day repo forensics, hunk-thrash map, and exact CI spend leakage",
+        "Custom GitHub Actions + pre-commit guardrail PR opened against your repo",
+        "Includes 30 days of Integrity Harness Cloud — Team",
+        "100% refund if zero actionable agent slop or CI waste is found"
+      ],
+      "cta_label": "Book 5-Day Audit ($1,500)",
+      "cta_url": "https://www.creem.io/product/prod_22iLsWuuHUdHmTNwYABzs5",
+      "external": true
+    }
+  ]
+}

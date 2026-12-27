@@ -1,0 +1,16 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+
+/benchmarks.json
+  Cache-Control: public, max-age=300
+
+/offers.json
+  Cache-Control: public, max-age=300
+
+/api/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
