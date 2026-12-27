@@ -18,6 +18,7 @@ import {
   generateMarkdownReport,
   generatePreCommitScript,
   generateSvgBadge,
+  sanitizeOrigin,
   sanitizeRepoLabel,
 } from './guardrails.js';
 
@@ -223,7 +224,11 @@ function renderLeaderboard() {
     // Col 2: Slop Index
     const tdSlop = el('td', 'col-num');
     const hasSlop = r.burn?.slop_index !== null && r.burn?.slop_index !== undefined;
-    const slopText = hasSlop ? `${r.burn.slop_index} · ${r.burn.grade}` : 'N/A · Mirrors';
+    const slopText = hasSlop
+      ? `${r.burn.slop_index} · ${r.burn.grade}`
+      : r.sample?.mirror_heavy_sample
+        ? 'N/A · Mirrors'
+        : 'N/A · Low N';
     const slopPill = el('span', gradePillClass(hasSlop ? r.burn?.grade : 'N/A'), slopText);
     tdSlop.appendChild(slopPill);
 
@@ -471,9 +476,7 @@ function renderGuardrails() {
   const yamlText = generateGitHubActionYaml(report, { stack: state.activeStack });
   const precommitText = generatePreCommitScript(report, { stack: state.activeStack });
   const svgText = generateSvgBadge(report);
-  const origin = window.location.origin && window.location.origin.startsWith('http')
-    ? window.location.origin
-    : 'https://prburn.pages.dev';
+  const origin = sanitizeOrigin(window.location.origin);
   const markdownText = generateMarkdownReport(report, { origin });
 
   document.getElementById('out-yaml').textContent = yamlText;
@@ -481,8 +484,8 @@ function renderGuardrails() {
   document.getElementById('out-markdown').textContent = markdownText;
 
   const hasSlop = report.burn?.slop_index !== null && report.burn?.slop_index !== undefined;
-  const badgeSlopParam = hasSlop ? String(report.burn.slop_index) : 'na';
-  const badgeBurnParam = hasSlop ? (report.burn?.total_monthly_burn_usd ?? 0) : 0;
+  const badgeSlopParam = hasSlop ? String(Math.min(100, Math.max(0, Math.round(Number(report.burn.slop_index))))) : 'na';
+  const badgeBurnParam = hasSlop ? Math.max(0, Math.round(Number(report.burn?.total_monthly_burn_usd) || 0)) : 0;
   const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(safeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
   document.getElementById('out-badge-md').textContent = `![PRBurn ${safeRepo}](${badgeUrl})`;
 

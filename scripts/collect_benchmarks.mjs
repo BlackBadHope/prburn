@@ -60,6 +60,18 @@ async function runWithPool(items, concurrency, fn) {
   return results;
 }
 
+async function ghApiPaginated(basePath, maxPages = 3) {
+  const combined = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const sep = basePath.includes('?') ? '&' : '?';
+    const batch = await ghApiJson(`${basePath}${sep}per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) break;
+    combined.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return combined;
+}
+
 async function collectRepo(repoSlug, { prLimit, detailLimit }) {
   console.error(`[PRBurn] Collecting ${repoSlug} (closed prs=${prLimit}, detail=${detailLimit})...`);
   const repoMeta = await ghApiJson(`repos/${repoSlug}`);
@@ -92,13 +104,10 @@ async function collectRepo(repoSlug, { prLimit, detailLimit }) {
   await runWithPool(detailTargets, 6, async (pr) => {
     try {
       const [files, reviews] = await Promise.all([
-        ghApiJson(`repos/${repoSlug}/pulls/${pr.number}/files?per_page=100`),
-        ghApiJson(`repos/${repoSlug}/pulls/${pr.number}/reviews?per_page=100`),
+        ghApiPaginated(`repos/${repoSlug}/pulls/${pr.number}/files`, 3),
+        ghApiPaginated(`repos/${repoSlug}/pulls/${pr.number}/reviews`, 3),
       ]);
-      detailsMap[pr.number] = {
-        files: Array.isArray(files) ? files : [],
-        reviews: Array.isArray(reviews) ? reviews : [],
-      };
+      detailsMap[pr.number] = { files, reviews };
     } catch {
       detailsMap[pr.number] = { files: [], reviews: [] };
     }

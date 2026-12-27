@@ -79,13 +79,16 @@ test('generateGitHubActionYaml outputs fail-closed workflow with pull_request_re
   assert.match(yml, /gemini/);
   assert.match(yml, /opencode/);
   assert.match(yml, /windsurf/);
+  assert.match(yml, /depMirrorRe/);
+  assert.match(yml, /dependabot/);
+  assert.match(yml, /if \(depMirrorRe\.test\(uLogin\)\) return false;/);
   assert.match(yml, /aiBranchRe/);
   assert.match(yml, /CHANGES_REQUESTED/);
   assert.match(yml, /else core\.setFailed\(msg\);/);
   assert.match(yml, /src\/core\/queue\.ts/);
 });
 
-test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate and preserves lines starting with +', () => {
+test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate, preserves lines starting with +, and catches hyphenated sk- keys', () => {
   const sh = generatePreCommitScript(SAMPLE_REPORT, { stack: 'codex' });
   assert.match(sh, /^#!\/usr\/bin\/env sh/);
   assert.match(sh, /set -eu/);
@@ -98,6 +101,7 @@ test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate and pre
   assert.match(sh, /\[:space:\]/);
   assert.match(sh, /\[:alnum:\]/);
   assert.equal(/grep -Eq '[^']*\\(b|s)/.test(sh), false, 'Must not contain non-POSIX \\b or \\s in grep -Eq');
+  assert.match(sh, /sk-\[A-Za-z0-9_-\]\{20,\}/);
   assert.match(sh, /BEGIN \(RSA\|EC\|OPENSSH\|PRIVATE\) KEY/);
 });
 

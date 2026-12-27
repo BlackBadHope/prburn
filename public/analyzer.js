@@ -17,7 +17,12 @@ export const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 export const MIN_EXTRAPOLATION_WINDOW_DAYS = 7;
 export const MIN_ZOMBIE_FULL_CONFIDENCE_SAMPLE = 10;
 export const MAX_WINDOW_DAYS = 3650;
+export const MAX_OFFLINE_PRS = 2000;
+export const MAX_FILES_PER_PR = 300;
+export const MAX_HUNK_PAIRWISE_CHECKS = 25000;
 
+export const DEP_OR_MIRROR_BOT_SOURCE =
+  '(^dependabot|^renovate|^copyberry|^copybara|^mergify|^kodiak|^bors|^release-please|^changesets|^greenkeeper|^snyk-bot|^pre-commit-ci|^imgbot|^allcontributors)';
 export const AGENT_BOT_LOGIN_SOURCE =
   '(\\[bot\\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode|^gemini|^cline|^roo|^windsurf)';
 export const AGENT_BRANCH_REF_SOURCE =
@@ -25,7 +30,7 @@ export const AGENT_BRANCH_REF_SOURCE =
 export const AGENT_BODY_SOURCE =
   '(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin|opencode|openhands|anthropic|openai|aider|cline|windsurf|roo)|generated\\s+(with|by)\\s+(claude|codex|copilot|cursor|devin|opencode|openhands|gemini|ai|aider|cline|roo|windsurf)|🤖\\s*generated\\s+with|claude\\s+code\\s+session|made\\s+with\\s+cursor)';
 
-const DEP_OR_MIRROR_BOT_RE = /(^dependabot|^renovate|^copyberry|^copybara|^mergify|^kodiak|^bors|^release-please|^changesets|^greenkeeper|^snyk-bot|^pre-commit-ci|^imgbot|^allcontributors)/i;
+const DEP_OR_MIRROR_BOT_RE = new RegExp(DEP_OR_MIRROR_BOT_SOURCE, 'i');
 const BOT_LOGIN_RE = new RegExp(AGENT_BOT_LOGIN_SOURCE, 'i');
 const AI_REF_RE = new RegExp(AGENT_BRANCH_REF_SOURCE, 'i');
 const AI_BODY_RE = new RegExp(AGENT_BODY_SOURCE, 'i');
@@ -464,15 +469,23 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
  * @param {object|Map} prDetailsMap - map of PR number -> `{ files: [...], reviews: [...] }`
  * @param {object} options - `{ assumptions, sourceMode, analyzedAtUtc }`
  */
+function normalizeIsoTimestamp(val) {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(trimmed)) {
+      const ms = Date.parse(trimmed);
+      if (Number.isFinite(ms)) return new Date(ms).toISOString();
+    }
+  }
+  return new Date().toISOString();
+}
+
 export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {}) {
   const safeMeta = repoMeta && typeof repoMeta === 'object' ? repoMeta : {};
   const repoFullName = sanitizeText(safeMeta.full_name || safeMeta.repo, 120, 'local/offline-dataset');
-  const safePrs = Array.isArray(prs) ? prs.filter((p) => p && typeof p === 'object') : [];
+  const safePrs = Array.isArray(prs) ? prs.filter((p) => p && typeof p === 'object').slice(0, MAX_OFFLINE_PRS) : [];
   const assumptions = normalizeAssumptions(options.assumptions);
-  const analyzedAtUtc =
-    typeof options.analyzedAtUtc === 'string' && !Number.isNaN(Date.parse(options.analyzedAtUtc))
-      ? options.analyzedAtUtc
-      : new Date().toISOString();
+  const analyzedAtUtc = normalizeIsoTimestamp(options.analyzedAtUtc);
   const sourceMode = sanitizeText(options.sourceMode, 32, 'offline_json');
 
   const getDetail = (num) => {
@@ -506,12 +519,13 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
 
     if (detail && Array.isArray(detail.files)) {
       files = detail.files
+        .slice(0, MAX_FILES_PER_PR)
         .filter((f) => f && typeof f.filename === 'string' && !isNoiseFile(f.filename))
         .map((f) => ({
           filename: sanitizeText(f.filename, 260, ''),
           additions: Math.max(0, Number(f.additions) || 0),
           deletions: Math.max(0, Number(f.deletions) || 0),
-          hunks: Array.isArray(f.hunks) ? f.hunks : parseHunkRanges(f.patch),
+          hunks: Array.isArray(f.hunks) ? f.hunks.slice(0, 200) : parseHunkRanges(f.patch),
         }))
         .filter((f) => Boolean(f.filename));
     }
@@ -591,10 +605,13 @@ export function analyzePrDataset(repoMeta, prs, prDetailsMap = {}, options = {})
     }
   }
 
-  for (let i = 0; i < detailedMergedForThrash.length; i++) {
+  let pairwiseChecks = 0;
+  for (let i = 0; i < detailedMergedForThrash.length && pairwiseChecks < MAX_HUNK_PAIRWISE_CHECKS; i++) {
     const a = detailedMergedForThrash[i];
     const mapA = new Map(a.files.map((f) => [f.filename, f.hunks]));
     for (let j = i + 1; j < detailedMergedForThrash.length; j++) {
+      pairwiseChecks += 1;
+      if (pairwiseChecks > MAX_HUNK_PAIRWISE_CHECKS) break;
       const b = detailedMergedForThrash[j];
       if (a.number === b.number) continue;
       const dtMs = b.merged_ms - a.merged_ms;
@@ -788,10 +805,7 @@ function sanitizePrebuiltReport(raw, assumptions) {
     html_url: isSafeGitHubUrl(raw.html_url) ? raw.html_url : '',
     description: sanitizeText(raw.description, 220, ''),
     default_branch: sanitizeText(raw.default_branch, 80, 'main'),
-    analyzed_at_utc:
-      typeof raw.analyzed_at_utc === 'string' && !Number.isNaN(Date.parse(raw.analyzed_at_utc))
-        ? raw.analyzed_at_utc
-        : new Date().toISOString(),
+    analyzed_at_utc: normalizeIsoTimestamp(raw.analyzed_at_utc),
     source_mode: 'offline_json',
     sample: {
       total_prs_fetched: totalFetched,
@@ -937,6 +951,9 @@ export function parseOfflinePayload(rawInput, rawAssumptions = DEFAULT_COST_ASSU
 
   // Case 3: Raw array of GitHub PR objects
   if (Array.isArray(parsed)) {
+    if (parsed.length > MAX_OFFLINE_PRS) {
+      throw new Error(`Offline PR array exceeds the ${MAX_OFFLINE_PRS} PR safety limit (got ${parsed.length}). Split into a smaller slice.`);
+    }
     const inferredRepo =
       parsed[0]?.base?.repo?.full_name ||
       parsed[0]?.head?.repo?.full_name ||
@@ -960,6 +977,9 @@ export function parseOfflinePayload(rawInput, rawAssumptions = DEFAULT_COST_ASSU
 
   if (!prList) {
     throw new Error('Unrecognized JSON schema. Expected a GitHub PR array, { repo, prs, details }, or a PRBurn report.');
+  }
+  if (prList.length > MAX_OFFLINE_PRS) {
+    throw new Error(`Offline PR bundle exceeds the ${MAX_OFFLINE_PRS} PR safety limit (got ${prList.length}). Split into a smaller slice.`);
   }
 
   const repoMeta =
@@ -1084,6 +1104,19 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     if (detailTargets.length >= detailLimit) break;
   }
 
+  async function ghGetPaginated(basePath, maxPages = 3) {
+    const combined = [];
+    for (let page = 1; page <= maxPages; page++) {
+      if (page > 1 && rateLimit.remaining !== null && rateLimit.remaining <= 2) break;
+      const sep = basePath.includes('?') ? '&' : '?';
+      const batch = await ghGet(`${basePath}${sep}per_page=100&page=${page}`);
+      if (!Array.isArray(batch)) break;
+      combined.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return combined;
+  }
+
   const detailsMap = {};
   let completed = 0;
 
@@ -1092,13 +1125,10 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     if (rateLimit.remaining !== null && rateLimit.remaining <= 2) return;
     try {
       const [files, reviews] = await Promise.all([
-        ghGet(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/files?per_page=100`),
-        ghGet(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/reviews?per_page=100`),
+        ghGetPaginated(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/files`, 3),
+        ghGetPaginated(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/reviews`, 3),
       ]);
-      detailsMap[pr.number] = {
-        files: Array.isArray(files) ? files : [],
-        reviews: Array.isArray(reviews) ? reviews : [],
-      };
+      detailsMap[pr.number] = { files, reviews };
     } catch (e) {
       if (e && e.code === 'RATE_LIMIT') {
         return;

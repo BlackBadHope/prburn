@@ -13,6 +13,7 @@ import {
   AGENT_BODY_SOURCE,
   AGENT_BOT_LOGIN_SOURCE,
   AGENT_BRANCH_REF_SOURCE,
+  DEP_OR_MIRROR_BOT_SOURCE,
 } from './analyzer.js';
 
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
@@ -223,14 +224,17 @@ jobs:
             const loopScope = (process.env.LOOP_SCOPE || 'author').toLowerCase();
             const warnOnly = process.env.ZOMBIE_WARN_ONLY === 'true';
 
+            const depMirrorRe = new RegExp(${JSON.stringify(DEP_OR_MIRROR_BOT_SOURCE)}, 'i');
             const botLoginRe = new RegExp(${JSON.stringify(AGENT_BOT_LOGIN_SOURCE)}, 'i');
             const aiBranchRe = new RegExp(${JSON.stringify(AGENT_BRANCH_REF_SOURCE)}, 'i');
             const aiBodyRe = new RegExp(${JSON.stringify(AGENT_BODY_SOURCE)}, 'i');
 
             const repoOwnerLower = (context.repo.owner || '').toLowerCase();
             const repoNameLower = (context.repo.repo || '').toLowerCase();
+            const isDepOrMirrorBot = (targetPr) => depMirrorRe.test(targetPr.user?.login || '');
             const classifyPrBotOrAi = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
+              if (depMirrorRe.test(uLogin)) return false;
               const uBody = (targetPr.body || '').slice(0, 4000);
               const uBranch = targetPr.head?.ref || '';
               if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || aiBodyRe.test(uBody)) return true;
@@ -243,11 +247,17 @@ jobs:
             };
 
             const login = pr.user?.login || '';
+            const depMirrorBot = isDepOrMirrorBot(pr);
             const isBotOrAi = classifyPrBotOrAi(pr);
 
             const changedFiles = Number(pr.changed_files || 0);
             const changedLines = Number(pr.additions || 0) + Number(pr.deletions || 0);
-            core.info(\`PR #\${pr.number} by \${login} | AI/Bot=\${isBotOrAi} | files=\${changedFiles} | lines=\${changedLines}\`);
+            core.info(\`PR #\${pr.number} by \${login} | AI/Bot=\${isBotOrAi} | DepMirror=\${depMirrorBot} | files=\${changedFiles} | lines=\${changedLines}\`);
+
+            // Exclude dependency/mirror bots (Dependabot, Renovate, Copybara, Mergify, etc.) from AI diff budget & loop cap
+            if (depMirrorBot) {
+              core.info(\`Skipping AI diff/loop gates for dependency/mirror bot \${login}.\`);
+            }
 
             // 1. Block runaway oversized agent diffs
             if (isBotOrAi && (changedFiles > maxFiles || changedLines > maxLines)) {
@@ -296,7 +306,7 @@ jobs:
             }
 
             // 3. Fail-closed Zombie-Green guard: latest decisive review state per non-author human reviewer
-            const enforceReviewOnThisPr = reviewScope === 'all' ? true : isBotOrAi;
+            const enforceReviewOnThisPr = !depMirrorBot && (reviewScope === 'all' ? true : isBotOrAi);
             if (requireHuman && enforceReviewOnThisPr) {
               const reviews = await github.paginate(github.rest.pulls.listReviews, {
                 owner: context.repo.owner,
@@ -308,7 +318,7 @@ jobs:
               const authorLower = login.toLowerCase();
               for (const r of reviews) {
                 const reviewer = r.user?.login || '';
-                if (!reviewer || r.user?.type === 'Bot' || botLoginRe.test(reviewer) || reviewer.toLowerCase() === authorLower) continue;
+                if (!reviewer || r.user?.type === 'Bot' || botLoginRe.test(reviewer) || depMirrorRe.test(reviewer) || reviewer.toLowerCase() === authorLower) continue;
                 const st = String(r.state || '').toUpperCase();
                 if (st === 'APPROVED' || st === 'CHANGES_REQUESTED' || st === 'DISMISSED') {
                   latestDecision.set(reviewer.toLowerCase(), st);
@@ -375,8 +385,8 @@ if printf '%s\\n' "$ADDED_LINES" | grep -Eq '((^|[^[:alnum:]_])(it|test|describe
   exit 1
 fi
 
-# 3. Secret & credential egress guard
-if printf '%s\\n' "$ADDED_LINES" | grep -Eq '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY-----)'; then
+# 3. Secret & credential egress guard (strict POSIX ERE; matches hyphenated sk-proj- / sk-ant- keys)
+if printf '%s\\n' "$ADDED_LINES" | grep -Eq '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY-----)'; then
   echo "[PRBurn] BLOCKED: Potential secret or private key detected in staged diff." >&2
   exit 1
 fi

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_COST_ASSUMPTIONS,
+  MAX_OFFLINE_PRS,
   MIN_EXTRAPOLATION_WINDOW_DAYS,
   analyzePrDataset,
   classifyAuthor,
@@ -391,4 +392,51 @@ test('math hardening: small-n Zombie-Green confidence damping (n<10) and n=0 wei
   assert.equal(zeroN.slop_renormalized_without_zombie, true);
   assert.equal(zeroN.slop_components.zombie, null);
   assert.equal(zeroN.slop_index, 20);
+});
+
+test('DoS & date hardening: parseOfflinePayload caps >2000 PRs and normalizes analyzed_at_utc strictly to ISO-8601', () => {
+  const huge = Array.from({ length: MAX_OFFLINE_PRS + 5 }, (_, i) => ({ number: i + 1, title: 'x', state: 'closed' }));
+  assert.throws(() => parseOfflinePayload(huge), /safety limit/);
+
+  const nonIso = parseOfflinePayload({
+    repo: 'acme/date-test',
+    analyzed_at_utc: '2026-12-27 foo bar <script>',
+    sample: { total_prs_fetched: 5, non_mirror_prs: 5, closed_unmerged_in_sample: 1, raw_window_days: 10 },
+    agent_footprint: { agent_or_bot_prs: 1, agent_share_pct: 20, agent_abandon_rate: 0.2, overall_abandon_rate: 0.2 },
+    forensics: { explicit_reverts: 0, churned_pr_count: 0, zombie_green_sample_size: 0, zombie_green_pct: null },
+  });
+  assert.match(nonIso.analyzed_at_utc, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(nonIso.analyzed_at_utc.includes('foo'), false);
+});
+
+test('fetchGitHubRepoForensics paginates /reviews past 100 items so page-2 approvals are not dropped', async () => {
+  const fakeFetch = async (url) => {
+    const h = { 'x-ratelimit-remaining': '4900', 'x-ratelimit-limit': '5000' };
+    if (url.endsWith('/repos/acme/big')) return new Response(JSON.stringify({ full_name: 'acme/big', stargazers_count: 10 }), { status: 200, headers: h });
+    if (url.includes('/pulls?state=closed')) {
+      return new Response(JSON.stringify([
+        { number: 7, title: 'feat: large', state: 'closed', merged_at: '2026-12-20T10:00:00Z', created_at: '2026-12-19T10:00:00Z', user: { login: 'dev', type: 'User' } },
+      ]), { status: 200, headers: h });
+    }
+    if (url.includes('/pulls/7/files') && url.endsWith('&page=1')) {
+      return new Response(JSON.stringify([{ filename: 'src/a.js', patch: '@@ -1,2 +1,3 @@' }]), { status: 200, headers: h });
+    }
+    if (url.includes('/pulls/7/reviews') && url.endsWith('&page=1')) {
+      const comments = Array.from({ length: 100 }, (_, i) => ({
+        user: { login: `commenter${i}`, type: 'User' },
+        state: 'COMMENTED',
+        submitted_at: '2026-12-20T09:00:00Z',
+      }));
+      return new Response(JSON.stringify(comments), { status: 200, headers: h });
+    }
+    if (url.includes('/pulls/7/reviews') && url.endsWith('&page=2')) {
+      return new Response(JSON.stringify([
+        { user: { login: 'staff-reviewer', type: 'User' }, state: 'APPROVED', submitted_at: '2026-12-20T09:50:00Z' },
+      ]), { status: 200, headers: h });
+    }
+    return new Response('[]', { status: 200, headers: h });
+  };
+  const rep = await fetchGitHubRepoForensics('acme/big', { fetchImpl: fakeFetch, detailLimit: 5 });
+  assert.equal(rep.forensics.zombie_green_unreviewed_merged, 0, 'Page-2 human approval must prevent false Zombie-Green');
+  assert.equal(rep.forensics.zombie_green_sample_size, 1);
 });
