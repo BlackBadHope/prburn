@@ -25,7 +25,7 @@ export const MAX_HUNK_OPS = 500000;
 export const DEP_OR_MIRROR_BOT_SOURCE =
   '^(dependabot(-preview)?\\[bot\\]|renovate\\[bot\\]|renovate-bot|copyberry\\[bot\\]|copybara(-service)?\\[bot\\]|copybara-github|mergify\\[bot\\]|kodiak\\[bot\\]|bors\\[bot\\]|release-please\\[bot\\]|changesets(-bot)?\\[bot\\]|greenkeeper\\[bot\\]|snyk-bot|pre-commit-ci\\[bot\\]|imgbot\\[bot\\]|allcontributors\\[bot\\])$';
 export const AGENT_BOT_LOGIN_SOURCE =
-  '(\\[bot\\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode|^gemini|^cline|^roo|^windsurf)';
+  '^(.+\\[bot\\]|copilot|copilot-swe-agent|github-copilot|copilot-bot|devin|devin-ai-integration|devin-bot|claude|claude-bot|claude-code|claude-agent|codex|codex-bot|openai-codex|cursor|cursor-agent|cursor-bot|cursoragent|coderabbitai|coderabbit-bot|sweep-ai|sweep-bot|openhands|openhands-agent|openhands-bot|allhands-bot|all-hands-bot|github-actions|aider-bot|factory-droid|junie-bot|qodo-merge-pro|qodo-bot|cody-agent|opencode-agent|opencode-bot|gemini-code-assist|gemini-bot|cline-bot|roo-bot|windsurf-bot|swe-agent|roboclaw-bot|bors-bot)$';
 export const AGENT_BRANCH_REF_SOURCE =
   '(^|\\/|-|_)(copilot|devin|claude|codex|cursor|opencode|openhands|autofix|swe-agent|aider|cline|roo|windsurf|gemini|agent-fix)(\\/|-|_|$)';
 export const AGENT_BODY_SOURCE =
