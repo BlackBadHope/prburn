@@ -1,6 +1,6 @@
 /**
  * PRBurn — Guardrail & Killswitch Fix-Pack Generator
- * Pure ESM module (works in Node.js 22+ and modern browsers, zero dependencies).
+ * Pure ESM module (works in Node.js 20+ and modern browsers, zero dependencies).
  *
  * Generates:
  *   1. `.github/workflows/prburn-gate.yml` (CI loop & Zombie-Green breaker)

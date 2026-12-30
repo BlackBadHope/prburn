@@ -1,6 +1,6 @@
 /**
  * PRBurn — Zero-Dependency ESM PR Forensics & CI Burn Engine
- * Works identically in Node.js 22+ and modern browsers (no Node builtins).
+ * Works identically in Node.js 20+ and modern browsers (no Node builtins).
  *
  * Measures:
  *   - Coding-agent & AI-attributed PR footprint (excluding dependency/mirror bots)
