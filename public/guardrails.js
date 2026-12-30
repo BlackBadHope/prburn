@@ -446,7 +446,7 @@ echo "[PRBurn] Pre-commit gate passed ($FILE_COUNT files, $LINE_STATS changed li
  */
 export function generateSvgBadge(report, options = {}) {
   const repo = sanitizeRepoLabel(report?.repo || options.repo || 'owner/repo');
-  const displayRepo = truncateBadgeRepo(repo, 36);
+  const displayRepo = truncateBadgeRepo(repo, 22);
   const rawSlop = report?.burn?.slop_index ?? options.slop;
   const hasSlop = rawSlop !== null && rawSlop !== undefined && Number.isFinite(Number(rawSlop));
   const slop = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(rawSlop)))) : null;
@@ -472,11 +472,11 @@ export function generateSvgBadge(report, options = {}) {
     }
   }
 
-  const leftLabel = `PRBurn · ${displayRepo}`;
+  const leftLabel = `PRBurn (self-reported) · ${displayRepo}`;
   const fullLeftLabel = `PRBurn (self-reported) · ${repo}`;
   const rightLabel =
     slop !== null
-      ? `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burnUsd)}/mo`
+      ? `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burnUsd)}/mo est.`
       : 'Slop N/A · Unscored';
 
   const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
@@ -564,9 +564,11 @@ export function generateMarkdownReport(report, options = {}) {
   const mirrorNote = excludedMirrors > 0 ? `; ${excludedMirrors} dep/mirror bots excluded` : '';
 
   const lines = [
-    `## PRBurn Forensic Audit — \`${repo}\``,
+    `## PRBurn Forensic Audit — \`${repo}\` (self-reported)`,
     '',
-    `![PRBurn ${repo}](${badgeUrl})`,
+    `![PRBurn ${repo} (self-reported)](${badgeUrl})`,
+    '',
+    '> **Self-reported client-side estimate** — computed locally from pull request metadata; not server-attested.',
     '',
     `- **Slop Index:** ${slopDisplay} (Grade **${grade}**${verdict ? ` — ${verdict}` : ''})`,
     `- **Observed Sample Waste (unscaled):** **${observedBurn}** across ${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,

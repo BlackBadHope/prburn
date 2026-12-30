@@ -188,13 +188,13 @@ export function validateBadgeQuery(requestUrl) {
 }
 
 export function renderStatelessBadgeSvg({ repo, slop, burn, grade, color }) {
-  const displayRepo = truncateBadgeRepo(repo, 36);
-  const leftLabel = `PRBurn · ${displayRepo}`;
+  const displayRepo = truncateBadgeRepo(repo, 22);
+  const leftLabel = `PRBurn (self-reported) · ${displayRepo}`;
   const fullLeftLabel = `PRBurn (self-reported) · ${repo}`;
   const rightLabel =
     slop === null || slop === undefined
       ? 'Slop N/A · Unscored'
-      : `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo`;
+      : `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo est.`;
 
   const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
   const rightWidth = Math.max(154, Math.round(rightLabel.length * 6.8 + 22));

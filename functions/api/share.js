@@ -9,6 +9,8 @@ import {
   renderStatelessBadgeSvg,
   buildSvgResponse,
   resolveCanonicalOrigin,
+  escapeXml,
+  formatUsdCompact,
   jsonError,
 } from '../_badge_core.js';
 
@@ -31,18 +33,68 @@ export async function onRequestGet({ request, env }) {
   const slopParam = checked.slop === null ? 'na' : String(checked.slop);
   const badgePath = `/api/badge?repo=${encodeURIComponent(checked.repo)}&slop=${slopParam}&burn=${checked.burn}`;
   const badgeUrl = `${origin}${badgePath}`;
+  const deepLink = `${origin}/?repo=${checked.repo}`;
+  const metricSummary =
+    checked.slop === null
+      ? 'Slop N/A (Unscored)'
+      : `Slop ${checked.slop}/100 (${checked.grade}) · ${formatUsdCompact(checked.burn)}/mo estimate`;
+  const disclaimer =
+    'Self-reported stateless query parameters (estimate only; not server-verified against GitHub).';
+  const ogTitle = `PRBurn (self-reported) — ${checked.repo}`;
+  const ogDescription = `Self-reported unverified PRBurn estimate for ${checked.repo}: ${metricSummary}.`;
+
+  if (checked.format === 'html') {
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>${escapeXml(ogTitle)}</title>
+  <meta name="description" content="${escapeXml(ogDescription)}">
+  <meta property="og:title" content="${escapeXml(ogTitle)}">
+  <meta property="og:description" content="${escapeXml(ogDescription)}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="${escapeXml(deepLink)}">
+  <meta property="og:image" content="${escapeXml(badgeUrl)}">
+</head>
+<body>
+  <main>
+    <h1>${escapeXml(ogTitle)}</h1>
+    <p><strong>Self-reported estimate:</strong> ${escapeXml(metricSummary)}</p>
+    <p>${escapeXml(disclaimer)}</p>
+    <p><img src="${escapeXml(badgePath)}" alt="${escapeXml(`${ogTitle}: ${metricSummary}`)}"></p>
+    <p><a href="${escapeXml(deepLink)}">Inspect live in PRBurn</a></p>
+  </main>
+</body>
+</html>`;
+    return new Response(html, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+        'Content-Security-Policy': "default-src 'none'; style-src 'none'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox",
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'X-Frame-Options': 'DENY',
+      },
+    });
+  }
 
   return new Response(
     JSON.stringify({
       ok: true,
       provenance: 'self_reported_stateless',
+      self_reported: true,
+      is_estimate: true,
+      disclaimer,
+      og_title: ogTitle,
+      og_description: ogDescription,
       repo: checked.repo,
       slop_index: checked.slop,
       grade: checked.grade,
       monthly_burn_usd: checked.burn,
       badge_path: badgePath,
-      badge_markdown: `![PRBurn ${checked.repo}](${badgeUrl})`,
-      deep_link: `${origin}/?repo=${checked.repo}`,
+      badge_markdown: `![PRBurn ${checked.repo}](${badgeUrl}) *(self-reported estimate)*`,
+      deep_link: deepLink,
     }),
     {
       status: 200,
