@@ -273,7 +273,7 @@ jobs:
             const isDepOrMirrorBot = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
               if (!depMirrorRe.test(uLogin)) return false;
-              return targetPr.user?.type === 'Bot' || uLogin.endsWith('[bot]') || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
+              return targetPr.user?.type === 'Bot' || /\\[bot\\]$/i.test(uLogin) || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
             };
             const classifyPrBotOrAi = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
@@ -331,7 +331,10 @@ jobs:
                     reachedOlder = true;
                     break;
                   }
-                  const match = loopScope === 'all_bots' ? classifyPrBotOrAi(p) : p.user?.login === login;
+                  const match =
+                    loopScope === 'all_bots'
+                      ? classifyPrBotOrAi(p)
+                      : Boolean(login) && (p.user?.login || '').toLowerCase() === login.toLowerCase();
                   if (match) burstCount24h += 1;
                   if (inspected >= MAX_INSPECT) break;
                 }
@@ -436,8 +439,8 @@ if printf '%s\\n' "$ADDED_LINES" | grep -Eq '((^|[^[:alnum:]_])(it|test|describe
   exit 1
 fi
 
-# 3. Secret & credential egress guard (strict POSIX ERE; matches hyphenated sk-proj- / sk-ant- keys)
-if printf '%s\\n' "$ADDED_LINES" | grep -Eq '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY-----)'; then
+# 3. Secret & credential egress guard (strict POSIX ERE; matches hyphenated sk-proj- / sk-ant- keys and RSA/EC/OPENSSH/PKCS#8 private keys)
+if printf '%s\\n' "$ADDED_LINES" | grep -Eq '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN ((RSA|EC|OPENSSH) )?PRIVATE KEY-----)'; then
   echo "[PRBurn] BLOCKED: Potential secret or private key detected in staged diff." >&2
   exit 1
 fi
@@ -452,6 +455,21 @@ echo "[PRBurn] Pre-commit gate passed ($FILE_COUNT files, $LINE_STATS changed li
 `;
 }
 
+function parseSlopIndex(raw) {
+  if (raw === null || raw === undefined || typeof raw === 'boolean') return null;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+function safeAssumptionNum(val, fallback) {
+  if (val === null || val === undefined || typeof val === 'boolean') return fallback;
+  if (typeof val === 'string' && val.trim() === '') return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 /**
  * Generates a shields-style forensic SVG badge with strict XML escaping and zero script/event payloads.
  */
@@ -459,8 +477,7 @@ export function generateSvgBadge(report, options = {}) {
   const repo = sanitizeRepoLabel(report?.repo || options.repo || 'owner/repo');
   const displayRepo = truncateBadgeRepo(repo, 22);
   const rawSlop = report?.burn?.slop_index ?? options.slop;
-  const hasSlop = rawSlop !== null && rawSlop !== undefined && Number.isFinite(Number(rawSlop));
-  const slop = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(rawSlop)))) : null;
+  const slop = parseSlopIndex(rawSlop);
   const burnUsd = Math.max(0, Math.round(Number(report?.burn?.total_monthly_burn_usd ?? options.burn) || 0));
 
   let statusColor = '#4C525C';
@@ -525,10 +542,10 @@ export function generateMarkdownReport(report, options = {}) {
   const forensics = report?.forensics || {};
   const burn = report?.burn || {};
 
-  const hasSlop = burn.slop_index !== null && burn.slop_index !== undefined && Number.isFinite(Number(burn.slop_index));
-  const slopNum = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(burn.slop_index)))) : null;
+  const slopNum = parseSlopIndex(burn.slop_index);
+  const hasSlop = slopNum !== null;
   const slopDisplay = hasSlop ? `**${slopNum}/100**` : '**N/A**';
-  const grade = sanitizeMarkdownInline(burn.grade || 'N/A', 12, 'N/A');
+  const grade = hasSlop ? sanitizeMarkdownInline(burn.grade || 'N/A', 12, 'N/A') : 'N/A';
   const verdict = sanitizeMarkdownInline(burn.verdict || '', 60, '');
 
   const observedBurn = formatUsdFull(burn.observed_sample_burn_usd || 0);
@@ -545,12 +562,12 @@ export function generateMarkdownReport(report, options = {}) {
   const a = burn.assumptions && typeof burn.assumptions === 'object'
     ? { ...DEFAULT_COST_ASSUMPTIONS, ...burn.assumptions }
     : DEFAULT_COST_ASSUMPTIONS;
-  const ciCostStr = Number(a.ciCostPerMinUsd).toFixed(3);
-  const ciMinStr = String(Math.round(Number(a.ciMinutesPerRun) || DEFAULT_COST_ASSUMPTIONS.ciMinutesPerRun));
-  const ciRunsStr = String(Number(a.ciRunsPerPr) || DEFAULT_COST_ASSUMPTIONS.ciRunsPerPr);
-  const revHrStr = String(Math.round(Number(a.reviewerHourlyUsd) || DEFAULT_COST_ASSUMPTIONS.reviewerHourlyUsd));
-  const revMinStr = String(Math.round(Number(a.reviewerMinutesPerPr) || DEFAULT_COST_ASSUMPTIONS.reviewerMinutesPerPr));
-  const revMultStr = String(Number(a.revertMultiplier) || DEFAULT_COST_ASSUMPTIONS.revertMultiplier);
+  const ciCostStr = safeAssumptionNum(a.ciCostPerMinUsd, DEFAULT_COST_ASSUMPTIONS.ciCostPerMinUsd).toFixed(3);
+  const ciMinStr = String(Math.round(safeAssumptionNum(a.ciMinutesPerRun, DEFAULT_COST_ASSUMPTIONS.ciMinutesPerRun)));
+  const ciRunsStr = String(safeAssumptionNum(a.ciRunsPerPr, DEFAULT_COST_ASSUMPTIONS.ciRunsPerPr));
+  const revHrStr = String(Math.round(safeAssumptionNum(a.reviewerHourlyUsd, DEFAULT_COST_ASSUMPTIONS.reviewerHourlyUsd)));
+  const revMinStr = String(Math.round(safeAssumptionNum(a.reviewerMinutesPerPr, DEFAULT_COST_ASSUMPTIONS.reviewerMinutesPerPr)));
+  const revMultStr = String(safeAssumptionNum(a.revertMultiplier, DEFAULT_COST_ASSUMPTIONS.revertMultiplier));
 
   const baseOrigin = sanitizeOrigin(options.origin);
   const badgeRepo = sanitizeBadgeRepoSlug(report?.repo);

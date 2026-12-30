@@ -138,7 +138,10 @@ async function main() {
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
+        consoleErrors.push({
+          text: msg.text(),
+          url: msg.location()?.url || '',
+        });
       }
     });
     page.on('pageerror', (err) => {
@@ -259,6 +262,10 @@ async function main() {
     const updatedAssumptions = await page.locator('#burn-assumptions-ledger').textContent();
     assert.match(updatedAssumptions || '', /30m/);
 
+    // Assert strictly zero console/page/CSP errors BEFORE the simulated mid-scan HTTP 403 step
+    assert.deepEqual(consoleErrors, [], `Unexpected console.error messages before simulated-403 step: ${JSON.stringify(consoleErrors)}`);
+    assert.deepEqual(pageErrors, [], `Unexpected uncaught pageerror messages before simulated-403 step: ${JSON.stringify(pageErrors)}`);
+
     // 4. Demo live scan via form submit (with mid-scan 403 -> partial warning)
     await page.fill('#repo-input', 'acme/demo-live-scan');
     await page.click('#btn-live-scan');
@@ -292,10 +299,24 @@ async function main() {
 
     const cspViolations = await page.evaluate(() => window.__cspViolations || []);
     assert.deepEqual(cspViolations, [], `Unexpected CSP violations: ${JSON.stringify(cspViolations)}`);
-    assert.deepEqual(consoleErrors, [], `Unexpected console.error messages: ${JSON.stringify(consoleErrors)}`);
     assert.deepEqual(pageErrors, [], `Unexpected uncaught pageerror messages: ${JSON.stringify(pageErrors)}`);
 
-    console.log('Playwright E2E passed: 0 console errors, 0 page errors, 0 CSP violations, demo offline + live partial scan verified.');
+    const EXPECTED_403_TEXT_RE = /^Failed to load resource: the server responded with a status of 403\b/i;
+    const EXPECTED_403_URL_RE = /^https:\/\/api\.github\.com\/repos\/acme\/demo-live-scan\/pulls\/102\/(files|reviews)(\?|$)/;
+    const unexpectedConsoleErrors = consoleErrors.filter(
+      (entry) => !(EXPECTED_403_TEXT_RE.test(entry.text) && EXPECTED_403_URL_RE.test(entry.url))
+    );
+    assert.deepEqual(
+      unexpectedConsoleErrors,
+      [],
+      `Unexpected console.error messages: ${JSON.stringify(unexpectedConsoleErrors)}`
+    );
+    assert.ok(
+      consoleErrors.length <= 2,
+      `Expected at most 2 simulated HTTP 403 resource logs for /pulls/102/(files|reviews), got ${consoleErrors.length}: ${JSON.stringify(consoleErrors)}`
+    );
+
+    console.log('Playwright E2E passed: 0 unexpected console errors, 0 page errors, 0 CSP violations, demo offline + live partial scan verified.');
   } finally {
     await browser.close();
     server.close();

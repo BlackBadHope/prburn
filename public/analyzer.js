@@ -234,7 +234,7 @@ export function classifyAuthor(pr, repoName = '') {
   const body = String(safePr.body || '').slice(0, 4000);
 
   const isLegacyDepMachineAccount = /^(snyk-bot|renovate-bot|copybara-github)$/i.test(login);
-  if (DEP_OR_MIRROR_BOT_RE.test(login) && (userType === 'Bot' || login.endsWith('[bot]') || isLegacyDepMachineAccount)) {
+  if (DEP_OR_MIRROR_BOT_RE.test(login) && (userType === 'Bot' || /\[bot\]$/i.test(login) || isLegacyDepMachineAccount)) {
     return { kind: 'dep_or_mirror_bot', signal: `mirror_dep:${login}` };
   }
   if (userType === 'Bot' || BOT_LOGIN_RE.test(login)) {
@@ -1165,10 +1165,18 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     }
 
     if (res.status === 404) {
-      throw new Error(`Repository "${check.slug}" not found or private. Check the owner/repo spelling or supply a read-only token in memory.`);
+      const err = new Error(
+        `Repository "${check.slug}" not found or private. Check the owner/repo spelling or supply a read-only token in memory.`
+      );
+      err.code = 'HTTP_ERROR';
+      err.status = res.status;
+      throw err;
     }
     if (res.status === 401) {
-      throw new Error('GitHub rejected the token (401 Unauthorized). Clear the token or use a valid read-only PAT.');
+      const err = new Error('GitHub rejected the token (401 Unauthorized). Clear the token or use a valid read-only PAT.');
+      err.code = 'HTTP_ERROR';
+      err.status = res.status;
+      throw err;
     }
     if (res.status === 403 || res.status === 429) {
       const resetNote = rateLimit.resetUtc ? ` Resets at ${rateLimit.resetUtc.slice(11, 19)} UTC.` : '';

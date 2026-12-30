@@ -105,7 +105,7 @@ test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate, preser
   assert.match(sh, /\[:alnum:\]/);
   assert.equal(/grep -Eq '[^']*\\(b|s)/.test(sh), false, 'Must not contain non-POSIX \\b or \\s in grep -Eq');
   assert.match(sh, /sk-\[A-Za-z0-9_-\]\{20,\}/);
-  assert.match(sh, /BEGIN \(RSA\|EC\|OPENSSH\|PRIVATE\) KEY/);
+  assert.match(sh, /BEGIN \(\(RSA\|EC\|OPENSSH\) \)\?PRIVATE KEY/);
 });
 
 test('generateMarkdownReport emits clean summary table, slop=na for unscored repos, and neutralizes Markdown/URL/GFM injection', () => {
