@@ -10,6 +10,8 @@
  */
 
 import {
+  AGENT_BODY_CLAUSE_SPLIT_SOURCE,
+  AGENT_BODY_NEGATION_SOURCE,
   AGENT_BODY_SOURCE,
   AGENT_BOT_LOGIN_SOURCE,
   AGENT_BRANCH_REF_SOURCE,
@@ -266,7 +268,23 @@ jobs:
             const depMirrorRe = new RegExp(${JSON.stringify(DEP_OR_MIRROR_BOT_SOURCE)}, 'i');
             const botLoginRe = new RegExp(${JSON.stringify(AGENT_BOT_LOGIN_SOURCE)}, 'i');
             const aiBranchRe = new RegExp(${JSON.stringify(AGENT_BRANCH_REF_SOURCE)}, 'i');
-            const aiBodyRe = new RegExp(${JSON.stringify(AGENT_BODY_SOURCE)}, 'i');
+            const aiBodyGlobalRe = new RegExp(${JSON.stringify(AGENT_BODY_SOURCE)}, 'gi');
+            const aiBodyClauseSplitRe = new RegExp(${JSON.stringify(AGENT_BODY_CLAUSE_SPLIT_SOURCE)}, 'i');
+            const aiBodyNegationRe = new RegExp(${JSON.stringify(AGENT_BODY_NEGATION_SOURCE)}, 'i');
+            const hasAiBodySignal = (body) => {
+              const text = String(body || '').slice(0, 4000);
+              if (!text) return false;
+              aiBodyGlobalRe.lastIndex = 0;
+              let m;
+              while ((m = aiBodyGlobalRe.exec(text)) !== null) {
+                const before = text.slice(0, m.index);
+                const clauses = before.split(aiBodyClauseSplitRe);
+                const clausePrefix = clauses[clauses.length - 1] || '';
+                if (!aiBodyNegationRe.test(clausePrefix)) return true;
+                if (m[0].length === 0) aiBodyGlobalRe.lastIndex += 1;
+              }
+              return false;
+            };
 
             const repoOwnerLower = (context.repo.owner || '').toLowerCase();
             const repoNameLower = (context.repo.repo || '').toLowerCase();
@@ -280,7 +298,7 @@ jobs:
               if (isDepOrMirrorBot(targetPr)) return false;
               const uBody = (targetPr.body || '').slice(0, 4000);
               const uBranch = targetPr.head?.ref || '';
-              if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || aiBodyRe.test(uBody)) return true;
+              if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || hasAiBodySignal(uBody)) return true;
               const bm = uBranch.match(aiBranchRe);
               if (bm) {
                 const tok = bm[2].toLowerCase();

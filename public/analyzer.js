@@ -31,11 +31,17 @@ export const AGENT_BRANCH_REF_SOURCE =
   '(^|\\/|-|_)(copilot|devin|claude|codex|cursor|opencode|openhands|autofix|swe-agent|aider|cline|roo|windsurf|gemini|agent-fix)(\\/|-|_|$)';
 export const AGENT_BODY_SOURCE =
   '(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin|opencode|openhands|anthropic|openai|aider|cline|windsurf|roo)|generated\\s+(with|by)\\s+(claude|codex|copilot|cursor|devin|opencode|openhands|gemini|ai|aider|cline|roo|windsurf)|🤖\\s*generated\\s+with|claude\\s+code\\s+session|made\\s+with\\s+cursor)';
+export const AGENT_BODY_CLAUSE_SPLIT_SOURCE =
+  '(?:[\\r\\n.!?;:,\\u2014\\u2013()]+|\\s+-\\s+|\\b(?:but|however|although|though|yet|whereas|while)\\b)';
+export const AGENT_BODY_NEGATION_SOURCE =
+  "\\b(?:not|no(?!-)|never|without|neither|nor|cannot|(?:isn|wasn|aren|weren|don|doesn|didn|won|wouldn|can|couldn|shouldn|hasn|haven|hadn)['\\u2019]t)\\b";
 
 const DEP_OR_MIRROR_BOT_RE = new RegExp(DEP_OR_MIRROR_BOT_SOURCE, 'i');
 const BOT_LOGIN_RE = new RegExp(AGENT_BOT_LOGIN_SOURCE, 'i');
 const AI_REF_RE = new RegExp(AGENT_BRANCH_REF_SOURCE, 'i');
-const AI_BODY_RE = new RegExp(AGENT_BODY_SOURCE, 'i');
+const AI_BODY_GLOBAL_RE = new RegExp(AGENT_BODY_SOURCE, 'gi');
+const AI_BODY_CLAUSE_SPLIT_RE = new RegExp(AGENT_BODY_CLAUSE_SPLIT_SOURCE, 'i');
+const AI_BODY_NEGATION_RE = new RegExp(AGENT_BODY_NEGATION_SOURCE, 'i');
 const FIX_TITLE_RE = /\b(fix|hotfix|revert|rollback|ci|lint|flaky|retry|format|typecheck|build|broken|oops|followup|follow-up|patch|regression)\b/i;
 const REVERT_RE = /(^revert\b|\brevert(?:s|ed|ing)?\s+["'#\(]|\brevert\s+pr\b|\brollback\b|\bback\s*out\b)/i;
 const NOISE_FILE_RE = /(package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|bun\.lockb?$|Cargo\.lock$|poetry\.lock$|uv\.lock$|go\.sum$|composer\.lock$|Gemfile\.lock$|\/i18n\/|\/locales?\/|translation\.json$|\.snap$)/i;
@@ -220,6 +226,29 @@ export function hunksOverlap(rA, rB, pad = 5) {
 }
 
 /**
+ * Detects explicit AI-attribution signals in PR bodies while ignoring negated disclaimers
+ * in the same clause (e.g., "this is not generated with AI", "never generated with Copilot")
+ * and preserving positive signals in a separate/contrasting clause
+ * (e.g., "Not tested on Windows, but generated with Claude Code").
+ */
+export function hasAiBodySignal(body) {
+  const text = String(body || '').slice(0, 4000);
+  if (!text) return false;
+  AI_BODY_GLOBAL_RE.lastIndex = 0;
+  let m;
+  while ((m = AI_BODY_GLOBAL_RE.exec(text)) !== null) {
+    const before = text.slice(0, m.index);
+    const clauses = before.split(AI_BODY_CLAUSE_SPLIT_RE);
+    const clausePrefix = clauses[clauses.length - 1] || '';
+    if (!AI_BODY_NEGATION_RE.test(clausePrefix)) {
+      return true;
+    }
+    if (m[0].length === 0) AI_BODY_GLOBAL_RE.lastIndex += 1;
+  }
+  return false;
+}
+
+/**
  * Classifies a PR author/metadata into:
  * - dep_or_mirror_bot (excluded from coding-agent slop)
  * - coding_agent_bot (bot account / coding agent login)
@@ -240,7 +269,7 @@ export function classifyAuthor(pr, repoName = '') {
   if (userType === 'Bot' || BOT_LOGIN_RE.test(login)) {
     return { kind: 'coding_agent_bot', signal: `login:${login}` };
   }
-  if (AI_BODY_RE.test(body)) {
+  if (hasAiBodySignal(body)) {
     return { kind: 'ai_agent_signal', signal: 'body:ai_attribution' };
   }
 
