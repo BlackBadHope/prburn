@@ -273,7 +273,7 @@ jobs:
             const isDepOrMirrorBot = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
               if (!depMirrorRe.test(uLogin)) return false;
-              return targetPr.user?.type === 'Bot' || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
+              return targetPr.user?.type === 'Bot' || uLogin.endsWith('[bot]') || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
             };
             const classifyPrBotOrAi = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
@@ -357,9 +357,17 @@ jobs:
                 pull_number: pr.number,
                 per_page: 100,
               });
+              const orderedReviews = reviews
+                .filter((r) => r && typeof r === 'object')
+                .map((r, idx) => ({
+                  review: r,
+                  idx,
+                  ts: Date.parse(r.submitted_at || r.created_at || '') || 0,
+                }))
+                .sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
               const latestDecision = new Map();
               const authorLower = login.toLowerCase();
-              for (const r of reviews) {
+              for (const { review: r } of orderedReviews) {
                 const reviewer = r.user?.login || '';
                 if (!reviewer || r.user?.type === 'Bot' || botLoginRe.test(reviewer) || depMirrorRe.test(reviewer) || reviewer.toLowerCase() === authorLower) continue;
                 const st = String(r.state || '').toUpperCase();
@@ -405,7 +413,7 @@ if [ -z "$STAGED_FILES" ]; then
   exit 0
 fi
 
-FILE_COUNT="$(printf '%s\\n' "$STAGED_FILES" | wc -l | tr -d ' ')"
+FILE_COUNT="$(printf '%s\\n' "$STAGED_FILES" | wc -l | tr -d '[:space:]')"
 LINE_STATS="$(git diff --cached --numstat | awk '{if ($1 != "-" && $2 != "-") {a+=$1; d+=$2}} END {print a+d+0}')"
 
 # 1. Diff budget guard (prevents giant unreviewable AI dump commits)
@@ -421,7 +429,7 @@ fi
 
 # 2. Anti-Theater check (strict POSIX awk + ERE): track unified diff header state so file headers ('+++ b/...')
 # are skipped while added hunk lines beginning with '+' or '++ ' are preserved verbatim.
-ADDED_LINES="$(git diff --cached -U0 | awk 'BEGIN{hdr=1} /^diff --git /{hdr=1; next} /^@@ /{hdr=0; next} hdr{next} /^\\+/{print substr($0,2)}' || true)"
+ADDED_LINES="$(git diff --cached -U0 | awk 'BEGIN{hdr=1} /^diff --git /{hdr=1; next} /^@@ /{hdr=0; next} hdr{next} /^\\+/{print substr($0,2)}' | tr -d '\\r' || true)"
 if printf '%s\\n' "$ADDED_LINES" | grep -Eq '((^|[^[:alnum:]_])(it|test|describe)\\.(skip|only)\\(|@pytest\\.mark\\.skip|eslint-disable(-next-line|-line)?([[:space:]]|$|[^[:alnum:]_-])|#[[:space:]]*noqa(:|[[:space:]]*$))'; then
   echo "[PRBurn] BLOCKED: Detected test-skip or lint-disable added in staged diff." >&2
   echo "[PRBurn] Fix the failing test or lint rule instead of silencing the check." >&2
