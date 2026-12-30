@@ -993,6 +993,39 @@ function sanitizePrebuiltReport(raw, assumptions) {
       : [],
   };
 
+  if (raw.scan_completeness && typeof raw.scan_completeness === 'object') {
+    const sc = raw.scan_completeness;
+    const requested = Math.max(0, Math.round(Number(sc.requested_detail_prs) || 0));
+    const fetched = Math.max(0, Math.round(Number(sc.fetched_detail_prs) || 0));
+    const failed = Math.max(0, Math.round(Number(sc.failed_detail_prs) || 0));
+    const skipped = Math.max(0, Math.round(Number(sc.skipped_detail_prs) || 0));
+    const truncated = Math.max(0, Math.round(Number(sc.truncated_pagination_prs) || 0));
+    const rateLimited = Boolean(sc.rate_limited);
+    const partial = Boolean(sc.partial || sc.incomplete) || failed > 0 || skipped > 0 || truncated > 0 || rateLimited;
+    const reasons = Array.isArray(sc.failure_reasons)
+      ? sc.failure_reasons.slice(0, 10).map((r) => sanitizeText(r, 40, '')).filter(Boolean)
+      : [];
+    clean.scan_completeness = {
+      status: partial ? 'partial' : 'complete',
+      partial,
+      incomplete: partial,
+      requested_detail_prs: requested,
+      fetched_detail_prs: fetched,
+      failed_detail_prs: failed,
+      skipped_detail_prs: skipped,
+      truncated_pagination_prs: truncated,
+      rate_limited: rateLimited,
+      failure_reasons: reasons,
+      warning: partial
+        ? sanitizeText(
+            sc.warning,
+            260,
+            `Partial scan (incomplete): fetched details for ${fetched}/${requested} PRs (${failed} failed, ${skipped} skipped).`
+          )
+        : null,
+    };
+  }
+
   clean.burn = computeBurnEstimate(clean, assumptions);
   return clean;
 }
@@ -1143,11 +1176,15 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
         `GitHub API rate limit reached (${res.status}).${resetNote} Add a temporary read-only GitHub token in memory (5,000 req/hr) or use the Offline JSON Analyzer below.`
       );
       err.code = 'RATE_LIMIT';
+      err.status = res.status;
       err.rateLimit = { ...rateLimit };
       throw err;
     }
     if (!res.ok) {
-      throw new Error(`GitHub API returned HTTP ${res.status} for ${pathSuffix}.`);
+      const err = new Error(`GitHub API returned HTTP ${res.status} for ${pathSuffix}.`);
+      err.code = 'HTTP_ERROR';
+      err.status = res.status;
+      throw err;
     }
     return res.json();
   }
@@ -1180,32 +1217,79 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
 
   async function ghGetPaginated(basePath, maxPages = 3) {
     const combined = [];
+    let truncated = false;
+    let hitRateReserve = false;
     for (let page = 1; page <= maxPages; page++) {
-      if (page > 1 && rateLimit.remaining !== null && rateLimit.remaining <= 2) break;
+      if (page > 1 && rateLimit.remaining !== null && rateLimit.remaining <= 2) {
+        truncated = true;
+        hitRateReserve = true;
+        break;
+      }
       const sep = basePath.includes('?') ? '&' : '?';
       const batch = await ghGet(`${basePath}${sep}per_page=100&page=${page}`);
       if (!Array.isArray(batch)) break;
       combined.push(...batch);
       if (batch.length < 100) break;
+      if (page === maxPages) {
+        truncated = true;
+      }
     }
-    return combined;
+    return { items: combined, truncated, hitRateReserve };
   }
 
   const detailsMap = {};
   let completed = 0;
+  let fetchedDetailPrs = 0;
+  let failedDetailPrs = 0;
+  let skippedDetailPrs = 0;
+  let truncatedPaginationPrs = 0;
+  let rateLimited = false;
+  let rateLimitHit = false;
+  const failureReasons = new Set();
 
   await runWithPool(detailTargets, 4, async (pr) => {
-    // Stop early if rate limit is nearly exhausted so the scan still succeeds with partial detail
-    if (rateLimit.remaining !== null && rateLimit.remaining <= 2) return;
+    if (signal?.aborted) {
+      const abortErr = new Error('Scan aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    // Stop early if rate limit is nearly exhausted or already triggered so the scan still returns with an explicit partial warning
+    if (rateLimitHit || (rateLimit.remaining !== null && rateLimit.remaining <= 2)) {
+      skippedDetailPrs += 1;
+      rateLimited = true;
+      if (!rateLimitHit) failureReasons.add('RATE_LIMIT_RESERVE');
+      completed += 1;
+      onProgress(`Inspecting PR diffs & reviews (${completed}/${detailTargets.length})...`);
+      return;
+    }
     try {
-      const [files, reviews] = await Promise.all([
+      const [filesRes, reviewsRes] = await Promise.all([
         ghGetPaginated(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/files`, 3),
         ghGetPaginated(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/reviews`, 3),
       ]);
-      detailsMap[pr.number] = { files, reviews };
+      detailsMap[pr.number] = { files: filesRes.items, reviews: reviewsRes.items };
+      fetchedDetailPrs += 1;
+      if (filesRes.truncated || reviewsRes.truncated) {
+        truncatedPaginationPrs += 1;
+        failureReasons.add('PAGINATION_TRUNCATED');
+        if (filesRes.hitRateReserve || reviewsRes.hitRateReserve) {
+          rateLimited = true;
+          failureReasons.add('RATE_LIMIT_RESERVE');
+        }
+      }
     } catch (e) {
+      if ((e && e.name === 'AbortError') || signal?.aborted) {
+        throw e;
+      }
+      failedDetailPrs += 1;
       if (e && e.code === 'RATE_LIMIT') {
-        return;
+        rateLimitHit = true;
+        rateLimited = true;
+        failureReasons.add(e.status === 429 ? 'HTTP_429_RATE_LIMIT' : 'HTTP_403_RATE_LIMIT');
+      } else if (e && Number.isFinite(Number(e.status))) {
+        failureReasons.add(`HTTP_${Number(e.status)}`);
+      } else {
+        failureReasons.add('NETWORK_ERROR');
       }
     } finally {
       completed += 1;
@@ -1213,10 +1297,30 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     }
   });
 
+  const isPartial =
+    failedDetailPrs > 0 || skippedDetailPrs > 0 || truncatedPaginationPrs > 0 || rateLimited;
+  const reasonsList = [...failureReasons];
+  const scanCompleteness = {
+    status: isPartial ? 'partial' : 'complete',
+    partial: isPartial,
+    incomplete: isPartial,
+    requested_detail_prs: detailTargets.length,
+    fetched_detail_prs: fetchedDetailPrs,
+    failed_detail_prs: failedDetailPrs,
+    skipped_detail_prs: skippedDetailPrs,
+    truncated_pagination_prs: truncatedPaginationPrs,
+    rate_limited: rateLimited,
+    failure_reasons: reasonsList,
+    warning: isPartial
+      ? `Partial scan (incomplete): fetched details for ${fetchedDetailPrs}/${detailTargets.length} PRs (${failedDetailPrs} failed, ${skippedDetailPrs} skipped${truncatedPaginationPrs > 0 ? `, ${truncatedPaginationPrs} pagination-truncated` : ''}${reasonsList.length > 0 ? `; reasons: ${reasonsList.join(', ')}` : ''}). Hunk thrash and Zombie-Green metrics may be undercounted.`
+      : null,
+  };
+
   const report = analyzePrDataset(repoMeta, prArray, detailsMap, {
     assumptions: options.assumptions,
     sourceMode: 'live_github',
   });
   report.rate_limit = rateLimit;
+  report.scan_completeness = scanCompleteness;
   return report;
 }

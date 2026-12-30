@@ -222,6 +222,9 @@ function renderLeaderboard() {
     } else {
       subParts.push(`${r.sample?.non_mirror_prs ?? r.sample?.total_prs_fetched ?? 0} PRs · ${r.sample?.raw_window_days ?? r.sample?.sample_window_days ?? 30}d`);
     }
+    if (r.scan_completeness?.partial || r.scan_completeness?.incomplete) {
+      subParts.push(`Partial scan (${r.scan_completeness.fetched_detail_prs}/${r.scan_completeness.requested_detail_prs})`);
+    }
     repoBtn.appendChild(el('span', 'repo-stars', subParts.join(' · ')));
     tdRepo.appendChild(repoBtn);
 
@@ -347,8 +350,22 @@ function renderXrayDetail() {
     `${rawWindowDays}d created-at window`,
   ];
   if (excludedMirrors > 0) metaParts.push(`${excludedMirrors} dep/mirror bots excluded`);
+  if (r.scan_completeness?.partial || r.scan_completeness?.incomplete) {
+    metaParts.push(`PARTIAL SCAN (${r.scan_completeness.fetched_detail_prs}/${r.scan_completeness.requested_detail_prs} details)`);
+  }
   if (r.stars > 0) metaParts.unshift(`${r.stars.toLocaleString('en-US')} stars`);
   document.getElementById('xray-meta-line').textContent = metaParts.join(' · ');
+
+  const partialWarnEl = document.getElementById('xray-partial-warning');
+  if (r.scan_completeness && (r.scan_completeness.partial || r.scan_completeness.incomplete)) {
+    partialWarnEl.textContent =
+      r.scan_completeness.warning ||
+      `Partial scan (incomplete): fetched details for ${r.scan_completeness.fetched_detail_prs}/${r.scan_completeness.requested_detail_prs} PRs (${r.scan_completeness.failed_detail_prs} failed, ${r.scan_completeness.skipped_detail_prs} skipped).`;
+    partialWarnEl.classList.remove('is-hidden');
+  } else {
+    partialWarnEl.textContent = '';
+    partialWarnEl.classList.add('is-hidden');
+  }
 
   const ghLink = document.getElementById('xray-github-link');
   if (isSafeGitHubUrl(r.html_url)) {
@@ -762,11 +779,20 @@ async function handleLiveScan(ev) {
       report.burn.slop_index !== null && report.burn.slop_index !== undefined
         ? `Slop ${report.burn.slop_index}/100 (${report.burn.grade}), bounded ${formatUsdFull(report.burn.total_monthly_burn_usd)}/mo burn`
         : `Grade N/A (${report.burn.verdict})`;
-    showStatus(
-      'live-scan-status',
-      'ok',
-      `Live scan complete for ${report.repo}: ${liveSlopText}. Forensic X-Ray and Guardrails updated.`
-    );
+    const sc = report.scan_completeness;
+    if (sc && (sc.partial || sc.incomplete)) {
+      showStatus(
+        'live-scan-status',
+        'error',
+        `Partial live scan for ${report.repo}: ${liveSlopText}. ${sc.warning}`
+      );
+    } else {
+      showStatus(
+        'live-scan-status',
+        'ok',
+        `Live scan complete for ${report.repo}: ${liveSlopText}. Forensic X-Ray and Guardrails updated.`
+      );
+    }
 
     if (report.rate_limit && report.rate_limit.remaining !== null) {
       rateMeta.textContent = `GitHub API quota remaining in this browser: ${report.rate_limit.remaining} / ${report.rate_limit.limit}`;

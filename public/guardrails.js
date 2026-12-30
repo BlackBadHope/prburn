@@ -583,12 +583,19 @@ export function generateMarkdownReport(report, options = {}) {
         ? `Low-confidence estimate: sample has n=${nonMirrorPrs} non-mirror PRs over ${rawDays}d (<${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs or <${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor). Monthly/annual extrapolation is directional only — rely on observed sample waste (${observedBurn}).`
         : '';
 
+  const sc = report?.scan_completeness && typeof report.scan_completeness === 'object' ? report.scan_completeness : null;
+  const partialLine =
+    sc && (sc.partial || sc.incomplete)
+      ? `> **Partial / Incomplete Scan:** Detailed diffs/reviews fetched for ${Math.max(0, Math.round(Number(sc.fetched_detail_prs) || 0))}/${Math.max(0, Math.round(Number(sc.requested_detail_prs) || 0))} PRs (${Math.max(0, Math.round(Number(sc.failed_detail_prs) || 0))} failed, ${Math.max(0, Math.round(Number(sc.skipped_detail_prs) || 0))} skipped${Number(sc.truncated_pagination_prs) > 0 ? `, ${Math.round(Number(sc.truncated_pagination_prs))} pagination-truncated` : ''}).`
+      : '';
+
   const lines = [
     `## PRBurn Forensic Audit — \`${repo}\` (self-reported)`,
     '',
     `![PRBurn ${repo} (self-reported)](${badgeUrl})`,
     '',
     '> **Self-reported client-side estimate** — computed locally from pull request metadata; not server-attested.',
+    ...(partialLine ? ['', partialLine] : []),
     '',
     `- **Slop Index:** ${slopDisplay} (Grade **${grade}**${verdict ? ` — ${verdict}` : ''})`,
     `- **Observed Sample Waste (unscaled estimate):** **${observedBurn}** across n=${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,
