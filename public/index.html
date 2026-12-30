@@ -73,9 +73,9 @@
             <div class="telemetry-cell"><dt>Closed-Unmerged Waste</dt><dd id="agg-abandoned" class="num num-alert">—</dd></div>
             <div class="telemetry-cell"><dt>48h Hunk Thrash Pairs</dt><dd id="agg-thrash" class="num num-warn">—</dd></div>
             <div class="telemetry-cell telemetry-cell-wide">
-              <dt id="agg-burn-label">Bounded Monthly Burn (Scored Cohort)</dt>
+              <dt id="agg-burn-label">Bounded Monthly Burn Estimate (Scored Cohort)</dt>
               <dd id="agg-burn" class="num num-burn">—</dd>
-              <span id="agg-observed-note" class="telemetry-sub mono-meta">Observed unscaled sample waste loading…</span>
+              <span id="agg-observed-note" class="telemetry-sub mono-meta">Observed unscaled sample waste estimate loading…</span>
             </div>
           </dl>
           <p class="telemetry-foot">Every figure links directly to decided GitHub PRs. Dependency/mirror bots and lockfiles are excluded; sub-7d windows are capped at 4.3×.</p>
@@ -141,7 +141,7 @@
                 <th scope="col" class="col-num">Reverts</th>
                 <th scope="col" class="col-num">48h Hunk Thrash</th>
                 <th scope="col" class="col-num">Zombie-Green</th>
-                <th scope="col" class="col-num">Bounded Burn / mo</th>
+                <th scope="col" class="col-num">Est. Burn / mo</th>
               </tr>
             </thead>
             <tbody id="leaderboard-body">
@@ -169,7 +169,7 @@
 
           <div class="xray-summary-strip">
             <div class="xray-stat"><span class="stat-label">Slop Index</span><strong id="xray-slop" class="stat-val num">—</strong><span id="xray-verdict" class="stat-note">—</span></div>
-            <div class="xray-stat"><span class="stat-label">Bounded Monthly Burn</span><strong id="xray-burn-mo" class="stat-val num num-alert">—</strong><span id="xray-burn-yr" class="stat-note">—</span></div>
+            <div class="xray-stat"><span class="stat-label">Bounded Monthly Burn (Estimate)</span><strong id="xray-burn-mo" class="stat-val num num-alert">—</strong><span id="xray-burn-yr" class="stat-note">—</span></div>
             <div class="xray-stat"><span class="stat-label">AI / Bot Footprint</span><strong id="xray-agent-share" class="stat-val num">—</strong><span id="xray-agent-detail" class="stat-note">—</span></div>
             <div class="xray-stat"><span class="stat-label">Zombie-Green Merges</span><strong id="xray-zombie" class="stat-val num">—</strong><span id="xray-zombie-detail" class="stat-note">—</span></div>
             <div class="xray-stat"><span class="stat-label">Net / Gross Merged</span><strong id="xray-net-gross" class="stat-val num">—</strong><span id="xray-alpha" class="stat-note">—</span></div>
@@ -199,13 +199,15 @@
             </section>
 
             <section class="xray-subpanel">
-              <h4>Observed &amp; Bounded Monthly Burn Ledger</h4>
+              <h4>Observed &amp; Bounded Monthly Burn Ledger (Estimate)</h4>
+              <p id="xray-burn-warning" class="status-banner status-info is-hidden" role="status"></p>
               <dl class="ledger-list">
-                <div class="ledger-row"><dt>Observed Sample Waste (Unscaled)</dt><dd id="burn-observed-ledger" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Observed Sample Waste (Unscaled Estimate)</dt><dd id="burn-observed-ledger" class="mono-num">—</dd></div>
                 <div class="ledger-row"><dt>Wasted CI on Closed-Unmerged PRs</dt><dd id="burn-ci-abandoned" class="mono-num">—</dd></div>
                 <div class="ledger-row"><dt>Reviewer Triage on Abandoned PRs (AI 50% / Ext 25%)</dt><dd id="burn-rev-abandoned" class="mono-num">—</dd></div>
                 <div class="ledger-row"><dt id="burn-rework-label">Revert &amp; Hunk-Thrash Rework (2.2×)</dt><dd id="burn-rework" class="mono-num">—</dd></div>
-                <div class="ledger-row ledger-total"><dt>Bounded Monthly Burn</dt><dd id="burn-total-ledger" class="mono-num">—</dd></div>
+                <div class="ledger-row ledger-total"><dt>Bounded Monthly Burn (Estimate)</dt><dd id="burn-total-ledger" class="mono-num">—</dd></div>
+                <div class="ledger-row"><dt>Estimate Assumptions &amp; Sample</dt><dd id="burn-assumptions-ledger" class="mono-num">—</dd></div>
                 <div class="ledger-row"><dt>Sample Window &amp; Scaling</dt><dd id="burn-velocity" class="mono-num">—</dd></div>
               </dl>
             </section>

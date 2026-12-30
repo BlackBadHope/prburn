@@ -13,7 +13,10 @@ import {
   AGENT_BODY_SOURCE,
   AGENT_BOT_LOGIN_SOURCE,
   AGENT_BRANCH_REF_SOURCE,
+  DEFAULT_COST_ASSUMPTIONS,
   DEP_OR_MIRROR_BOT_SOURCE,
+  MIN_EXTRAPOLATION_SAMPLE_SIZE,
+  MIN_EXTRAPOLATION_WINDOW_DAYS,
 } from './analyzer.js';
 
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
@@ -527,9 +530,19 @@ export function generateMarkdownReport(report, options = {}) {
     ? Number(sample.raw_window_days ?? sample.sample_window_days)
     : 30;
   const scaleFactor = Number.isFinite(Number(burn.monthly_scale_factor)) ? Number(burn.monthly_scale_factor) : 1;
-  const windowNote = burn.window_capped
-    ? `capped ${scaleFactor.toFixed(1)}× from ${rawDays}d window (<7d floor; directional)`
+  const windowCapped = Boolean(burn.window_capped) || (rawDays > 0 && rawDays < MIN_EXTRAPOLATION_WINDOW_DAYS);
+  const windowNote = windowCapped
+    ? `capped ${scaleFactor.toFixed(1)}× from ${rawDays}d window (<${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor; directional estimate)`
     : `${scaleFactor.toFixed(2)}× from ${rawDays}d window`;
+  const a = burn.assumptions && typeof burn.assumptions === 'object'
+    ? { ...DEFAULT_COST_ASSUMPTIONS, ...burn.assumptions }
+    : DEFAULT_COST_ASSUMPTIONS;
+  const ciCostStr = Number(a.ciCostPerMinUsd).toFixed(3);
+  const ciMinStr = String(Math.round(Number(a.ciMinutesPerRun) || DEFAULT_COST_ASSUMPTIONS.ciMinutesPerRun));
+  const ciRunsStr = String(Number(a.ciRunsPerPr) || DEFAULT_COST_ASSUMPTIONS.ciRunsPerPr);
+  const revHrStr = String(Math.round(Number(a.reviewerHourlyUsd) || DEFAULT_COST_ASSUMPTIONS.reviewerHourlyUsd));
+  const revMinStr = String(Math.round(Number(a.reviewerMinutesPerPr) || DEFAULT_COST_ASSUMPTIONS.reviewerMinutesPerPr));
+  const revMultStr = String(Number(a.revertMultiplier) || DEFAULT_COST_ASSUMPTIONS.revertMultiplier);
 
   const baseOrigin = sanitizeOrigin(options.origin);
   const badgeRepo = sanitizeBadgeRepoSlug(report?.repo);
@@ -562,6 +575,13 @@ export function generateMarkdownReport(report, options = {}) {
       : 'N/A (0 merged diffs)';
 
   const mirrorNote = excludedMirrors > 0 ? `; ${excludedMirrors} dep/mirror bots excluded` : '';
+  const smallSample = Boolean(burn.small_sample) || (nonMirrorPrs > 0 && nonMirrorPrs < MIN_EXTRAPOLATION_SAMPLE_SIZE);
+  const extrapolationWarning =
+    typeof burn.extrapolation_warning === 'string' && burn.extrapolation_warning
+      ? sanitizeMarkdownInline(burn.extrapolation_warning, 240, '')
+      : smallSample || windowCapped
+        ? `Low-confidence estimate: sample has n=${nonMirrorPrs} non-mirror PRs over ${rawDays}d (<${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs or <${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor). Monthly/annual extrapolation is directional only — rely on observed sample waste (${observedBurn}).`
+        : '';
 
   const lines = [
     `## PRBurn Forensic Audit — \`${repo}\` (self-reported)`,
@@ -571,9 +591,11 @@ export function generateMarkdownReport(report, options = {}) {
     '> **Self-reported client-side estimate** — computed locally from pull request metadata; not server-attested.',
     '',
     `- **Slop Index:** ${slopDisplay} (Grade **${grade}**${verdict ? ` — ${verdict}` : ''})`,
-    `- **Observed Sample Waste (unscaled):** **${observedBurn}** across ${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,
-    `- **Bounded Monthly CI + Reviewer Burn:** **${monthlyBurn}/mo** (${annualBurn}/yr · ${windowNote})`,
-    `- **Sample:** ${totalFetched} closed PRs fetched (${nonMirrorPrs} analyzed${mirrorNote}, ${detailedDiffs} diffs inspected)`,
+    `- **Observed Sample Waste (unscaled estimate):** **${observedBurn}** across n=${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,
+    `- **Bounded Monthly CI + Reviewer Burn (estimate):** **${monthlyBurn}/mo** (${annualBurn}/yr · ${windowNote})`,
+    `- **Estimate Assumptions:** CI $${ciCostStr}/min × ${ciMinStr} min × ${ciRunsStr} runs/PR · Reviewer $${revHrStr}/hr (${revMinStr} min/PR) · Rework multiplier ${revMultStr}× · Sample n=${nonMirrorPrs} PRs`,
+    ...(extrapolationWarning ? [`- **Extrapolation Warning:** ${extrapolationWarning}`] : []),
+    `- **Sample:** ${totalFetched} closed PRs fetched (n=${nonMirrorPrs} analyzed${mirrorNote}, ${detailedDiffs} diffs inspected)`,
     ...(hasDeepLink ? [`- **Interactive X-Ray:** [PRBurn Live X-Ray](${deepLinkUrl})`] : []),
     '',
     '| Forensic Signal | Measured Value |',

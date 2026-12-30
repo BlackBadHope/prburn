@@ -150,11 +150,12 @@ function renderAggregateTelemetry() {
       : `${totalFetched.toLocaleString('en-US')} decided PRs fetched`;
   document.getElementById('agg-abandoned').textContent = totalAbandoned.toLocaleString('en-US');
   document.getElementById('agg-thrash').textContent = totalThrash.toLocaleString('en-US');
-  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn (${scored.length} Scored ${scored.length === 1 ? 'Repo' : 'Repos'})`;
-  document.getElementById('agg-burn').textContent = `${formatUsdFull(totalBurn)} / mo`;
+  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn Estimate (${scored.length} Scored ${scored.length === 1 ? 'Repo' : 'Repos'})`;
+  document.getElementById('agg-burn').textContent = `${formatUsdFull(totalBurn)} / mo est.`;
+  const rateBasis = `$${state.assumptions.ciCostPerMinUsd.toFixed(3)}/min · ${state.assumptions.ciMinutesPerRun}m CI · $${state.assumptions.reviewerHourlyUsd}/hr · ${state.assumptions.revertMultiplier}× rework`;
   const obsNote = cappedCount > 0
-    ? `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped 4.3× · directional)`
-    : `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} across ${totalNonMirror.toLocaleString('en-US')} non-mirror PRs`;
+    ? `Estimate (n=${totalNonMirror.toLocaleString('en-US')} PRs · ${rateBasis}): observed ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped 4.3×)`
+    : `Estimate (n=${totalNonMirror.toLocaleString('en-US')} PRs · ${rateBasis}): observed unscaled waste ${formatUsdFull(totalObserved)}`;
   document.getElementById('agg-observed-note').textContent = obsNote;
 }
 
@@ -263,11 +264,15 @@ function renderLeaderboard() {
       tdZombie.appendChild(el('span', 'cell-sub', `n=${zombieN} · low-n`));
     }
 
-    // Col 8: Bounded Monthly Burn (+ capped note if short window)
+    // Col 8: Bounded Monthly Burn Estimate (+ sample size & low-confidence warning)
     const tdBurn = el('td', 'col-num');
-    tdBurn.appendChild(el('span', '', hasSlop ? formatUsdFull(r.burn?.total_monthly_burn_usd || 0) : 'N/A'));
-    if (hasSlop && r.burn?.window_capped) {
-      tdBurn.appendChild(el('span', 'cell-sub', `capped 4.3× · ${r.sample?.raw_window_days}d`));
+    const rowNonMirror = r.sample?.non_mirror_prs ?? r.sample?.total_prs_fetched ?? 0;
+    tdBurn.appendChild(el('span', '', hasSlop ? `${formatUsdFull(r.burn?.total_monthly_burn_usd || 0)} est.` : 'N/A'));
+    if (hasSlop) {
+      const burnHints = [`n=${rowNonMirror}`];
+      if (r.burn?.small_sample) burnHints.push('low-n warning');
+      if (r.burn?.window_capped) burnHints.push(`capped 4.3× · ${r.sample?.raw_window_days}d`);
+      tdBurn.appendChild(el('span', 'cell-sub', burnHints.join(' · ')));
     }
 
     tr.append(tdRepo, tdSlop, tdAgent, tdAbandon, tdReverts, tdThrash, tdZombie, tdBurn);
@@ -361,9 +366,10 @@ function renderXrayDetail() {
 
   document.getElementById('xray-slop').textContent = hasSlop ? `${burn.slop_index} / 100` : 'N/A';
   document.getElementById('xray-verdict').textContent = burn.verdict;
-  document.getElementById('xray-burn-mo').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)}/mo` : 'N/A';
+  const burnBasisShort = `$${state.assumptions.ciCostPerMinUsd.toFixed(3)}/min · ${state.assumptions.ciMinutesPerRun}m × ${state.assumptions.ciRunsPerPr} CI · $${state.assumptions.reviewerHourlyUsd}/hr · ${state.assumptions.revertMultiplier}× rework`;
+  document.getElementById('xray-burn-mo').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)}/mo est.` : 'N/A';
   document.getElementById('xray-burn-yr').textContent = hasSlop
-    ? `Observed sample: ${formatUsdFull(burn.observed_sample_burn_usd || 0)} · ${formatUsdFull(burn.annual_burn_usd)}/yr`
+    ? `Estimate (n=${nonMirrorCount} PRs · ${rawWindowDays}d): observed ${formatUsdFull(burn.observed_sample_burn_usd || 0)} · ${formatUsdFull(burn.annual_burn_usd)}/yr · ${burnBasisShort}`
     : 'Mirror-only / insufficient sample';
 
   document.getElementById('xray-agent-share').textContent = `${agent.agent_share_pct || 0}%`;
@@ -397,13 +403,23 @@ function renderXrayDetail() {
   document.getElementById('comp-zombie-meter').value = comps.zombie ?? 0;
 
   // Burn ledger
+  const burnWarnEl = document.getElementById('xray-burn-warning');
+  if (burn.extrapolation_warning) {
+    burnWarnEl.textContent = burn.extrapolation_warning;
+    burnWarnEl.classList.remove('is-hidden');
+  } else {
+    burnWarnEl.textContent = '';
+    burnWarnEl.classList.add('is-hidden');
+  }
   document.getElementById('burn-observed-ledger').textContent =
-    `${formatUsdFull(burn.observed_sample_burn_usd || 0)} (${burn.observed_rework_prs ?? 0} rework PRs)`;
+    `${formatUsdFull(burn.observed_sample_burn_usd || 0)} est. (n=${nonMirrorCount} PRs · ${burn.observed_rework_prs ?? 0} rework PRs)`;
   document.getElementById('burn-ci-abandoned').textContent = `${formatUsdFull(burn.wasted_abandoned_ci_usd_mo)} / mo`;
   document.getElementById('burn-rev-abandoned').textContent = `${formatUsdFull(burn.wasted_abandoned_review_usd_mo)} / mo`;
   document.getElementById('burn-rework-label').textContent = `Revert & Hunk-Thrash Rework (${state.assumptions.revertMultiplier}×)`;
   document.getElementById('burn-rework').textContent = `${formatUsdFull(burn.revert_thrash_cost_usd_mo)} / mo`;
-  document.getElementById('burn-total-ledger').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)} / mo` : 'N/A';
+  document.getElementById('burn-total-ledger').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)} / mo est.` : 'N/A';
+  document.getElementById('burn-assumptions-ledger').textContent =
+    `CI $${state.assumptions.ciCostPerMinUsd.toFixed(3)}/min × ${state.assumptions.ciMinutesPerRun}m × ${state.assumptions.ciRunsPerPr} · Rev $${state.assumptions.reviewerHourlyUsd}/hr (${state.assumptions.reviewerMinutesPerPr}m) · ${state.assumptions.revertMultiplier}× · n=${nonMirrorCount}`;
   document.getElementById('burn-velocity').textContent = burn.window_capped
     ? `${rawWindowDays}d window (<7d floor; capped ${burn.monthly_scale_factor}×)`
     : `${rawWindowDays}d window (${burn.monthly_scale_factor}× · ~${burn.monthly_prs_projected.toLocaleString('en-US')} PRs/mo)`;

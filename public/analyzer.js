@@ -15,6 +15,7 @@ export const ANALYZER_VERSION = '1.1.1';
 
 export const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 export const MIN_EXTRAPOLATION_WINDOW_DAYS = 7;
+export const MIN_EXTRAPOLATION_SAMPLE_SIZE = 10;
 export const MIN_ZOMBIE_FULL_CONFIDENCE_SAMPLE = 10;
 export const MAX_WINDOW_DAYS = 3650;
 export const MAX_OFFLINE_PRS = 2000;
@@ -346,7 +347,10 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
       : assumptions.windowDaysFallback;
   const effectiveWindowDays = Math.max(MIN_EXTRAPOLATION_WINDOW_DAYS, rawWindowDays);
   const windowCapped = nonMirrorPrs > 0 && rawWindowDays < MIN_EXTRAPOLATION_WINDOW_DAYS;
+  const smallSample = nonMirrorPrs > 0 && nonMirrorPrs < MIN_EXTRAPOLATION_SAMPLE_SIZE;
+  const lowConfidenceExtrapolation = windowCapped || smallSample;
   const scaleFactor = round3(30 / effectiveWindowDays);
+  const assumptionsSummary = `Estimate basis: CI $${assumptions.ciCostPerMinUsd.toFixed(3)}/min × ${assumptions.ciMinutesPerRun} min × ${assumptions.ciRunsPerPr} runs/PR, reviewer $${assumptions.reviewerHourlyUsd}/hr (${assumptions.reviewerMinutesPerPr} min/PR), ${assumptions.revertMultiplier}× rework multiplier · n=${nonMirrorPrs} PRs (${round1(rawWindowDays)}d, ${scaleFactor}× scale)`;
 
   if (nonMirrorPrs === 0 || (mirrorHeavy && nonMirrorPrs < 5)) {
     const verdict =
@@ -357,11 +361,17 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
           : 'Insufficient pull requests in sample';
     return {
       assumptions,
+      is_estimate: true,
+      sample_size_prs: nonMirrorPrs,
+      small_sample: true,
       raw_window_days: round1(rawWindowDays),
       effective_window_days: round1(effectiveWindowDays),
       sample_window_days: round1(rawWindowDays),
       window_capped: false,
       low_confidence_window: true,
+      low_confidence_extrapolation: true,
+      extrapolation_warning: `Low-confidence estimate: insufficient non-mirror PR sample (n=${nonMirrorPrs} < ${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs); monthly extrapolation suppressed.`,
+      assumptions_summary: assumptionsSummary,
       monthly_scale_factor: scaleFactor,
       monthly_prs_projected: Math.round(nonMirrorPrs * scaleFactor),
       ci_cost_per_pr_usd: round2(ciPerPr),
@@ -465,13 +475,28 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
     verdict = 'Managed Drift';
   }
 
+  let extrapolationWarning = null;
+  if (smallSample && windowCapped) {
+    extrapolationWarning = `Low-confidence estimate: small sample (n=${nonMirrorPrs} < ${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs) and short ${round1(rawWindowDays)}d window (<${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor, capped ${scaleFactor}×); rely on observed sample waste rather than extrapolated monthly burn.`;
+  } else if (smallSample) {
+    extrapolationWarning = `Low-confidence estimate: small sample (n=${nonMirrorPrs} < ${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs over ${round1(rawWindowDays)}d); monthly extrapolation is directional only — rely on observed sample waste.`;
+  } else if (windowCapped) {
+    extrapolationWarning = `Low-confidence estimate: short ${round1(rawWindowDays)}d window (<${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor, capped ${scaleFactor}× across n=${nonMirrorPrs} PRs); monthly extrapolation is directional only.`;
+  }
+
   return {
     assumptions,
+    is_estimate: true,
+    sample_size_prs: nonMirrorPrs,
+    small_sample: smallSample,
     raw_window_days: round1(rawWindowDays),
     effective_window_days: round1(effectiveWindowDays),
     sample_window_days: round1(rawWindowDays),
     window_capped: windowCapped,
     low_confidence_window: windowCapped,
+    low_confidence_extrapolation: lowConfidenceExtrapolation,
+    extrapolation_warning: extrapolationWarning,
+    assumptions_summary: assumptionsSummary,
     monthly_scale_factor: scaleFactor,
     monthly_prs_projected: Math.round(nonMirrorPrs * scaleFactor),
     ci_cost_per_pr_usd: round2(ciPerPr),
