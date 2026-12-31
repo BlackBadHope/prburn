@@ -259,9 +259,8 @@ test('public-safe hygiene: zero leaked tokens, private workstation paths, or int
     /gho_[A-Za-z0-9]{20,}/,
     /ghp_[A-Za-z0-9]{20,}/,
     /AKIA[0-9A-Z]{16}/,
-    /[A-Za-z]:\\SubnetOPS/i,
-    /C:\\Users\\/i,
-    /127\.0\.0\.1:189/,
+    /[A-Za-z]:\\(?:work|projects)\\/i,
+    /\/home\/[a-z0-9_-]+\//i,
   ];
 
   function scanDir(dir) {

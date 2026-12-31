@@ -1,6 +1,6 @@
 /**
  * PRBurn — Guardrail & Killswitch Fix-Pack Generator
- * Pure ESM module (works in Node.js 22+ and modern browsers, zero dependencies).
+ * Pure ESM module (works in Node.js 20+ and modern browsers, zero dependencies).
  *
  * Generates:
  *   1. `.github/workflows/prburn-gate.yml` (CI loop & Zombie-Green breaker)
@@ -10,10 +10,15 @@
  */
 
 import {
+  AGENT_BODY_CLAUSE_SPLIT_SOURCE,
+  AGENT_BODY_NEGATION_SOURCE,
   AGENT_BODY_SOURCE,
   AGENT_BOT_LOGIN_SOURCE,
   AGENT_BRANCH_REF_SOURCE,
+  DEFAULT_COST_ASSUMPTIONS,
   DEP_OR_MIRROR_BOT_SOURCE,
+  MIN_EXTRAPOLATION_SAMPLE_SIZE,
+  MIN_EXTRAPOLATION_WINDOW_DAYS,
 } from './analyzer.js';
 
 const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
@@ -263,21 +268,37 @@ jobs:
             const depMirrorRe = new RegExp(${JSON.stringify(DEP_OR_MIRROR_BOT_SOURCE)}, 'i');
             const botLoginRe = new RegExp(${JSON.stringify(AGENT_BOT_LOGIN_SOURCE)}, 'i');
             const aiBranchRe = new RegExp(${JSON.stringify(AGENT_BRANCH_REF_SOURCE)}, 'i');
-            const aiBodyRe = new RegExp(${JSON.stringify(AGENT_BODY_SOURCE)}, 'i');
+            const aiBodyGlobalRe = new RegExp(${JSON.stringify(AGENT_BODY_SOURCE)}, 'gi');
+            const aiBodyClauseSplitRe = new RegExp(${JSON.stringify(AGENT_BODY_CLAUSE_SPLIT_SOURCE)}, 'i');
+            const aiBodyNegationRe = new RegExp(${JSON.stringify(AGENT_BODY_NEGATION_SOURCE)}, 'i');
+            const hasAiBodySignal = (body) => {
+              const text = String(body || '').slice(0, 4000);
+              if (!text) return false;
+              aiBodyGlobalRe.lastIndex = 0;
+              let m;
+              while ((m = aiBodyGlobalRe.exec(text)) !== null) {
+                const before = text.slice(0, m.index);
+                const clauses = before.split(aiBodyClauseSplitRe);
+                const clausePrefix = clauses[clauses.length - 1] || '';
+                if (!aiBodyNegationRe.test(clausePrefix)) return true;
+                if (m[0].length === 0) aiBodyGlobalRe.lastIndex += 1;
+              }
+              return false;
+            };
 
             const repoOwnerLower = (context.repo.owner || '').toLowerCase();
             const repoNameLower = (context.repo.repo || '').toLowerCase();
             const isDepOrMirrorBot = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
               if (!depMirrorRe.test(uLogin)) return false;
-              return targetPr.user?.type === 'Bot' || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
+              return targetPr.user?.type === 'Bot' || /\\[bot\\]$/i.test(uLogin) || /^(snyk-bot|renovate-bot|copybara-github)$/i.test(uLogin);
             };
             const classifyPrBotOrAi = (targetPr) => {
               const uLogin = targetPr.user?.login || '';
               if (isDepOrMirrorBot(targetPr)) return false;
               const uBody = (targetPr.body || '').slice(0, 4000);
               const uBranch = targetPr.head?.ref || '';
-              if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || aiBodyRe.test(uBody)) return true;
+              if (targetPr.user?.type === 'Bot' || botLoginRe.test(uLogin) || hasAiBodySignal(uBody)) return true;
               const bm = uBranch.match(aiBranchRe);
               if (bm) {
                 const tok = bm[2].toLowerCase();
@@ -328,7 +349,10 @@ jobs:
                     reachedOlder = true;
                     break;
                   }
-                  const match = loopScope === 'all_bots' ? classifyPrBotOrAi(p) : p.user?.login === login;
+                  const match =
+                    loopScope === 'all_bots'
+                      ? classifyPrBotOrAi(p)
+                      : Boolean(login) && (p.user?.login || '').toLowerCase() === login.toLowerCase();
                   if (match) burstCount24h += 1;
                   if (inspected >= MAX_INSPECT) break;
                 }
@@ -354,9 +378,17 @@ jobs:
                 pull_number: pr.number,
                 per_page: 100,
               });
+              const orderedReviews = reviews
+                .filter((r) => r && typeof r === 'object')
+                .map((r, idx) => ({
+                  review: r,
+                  idx,
+                  ts: Date.parse(r.submitted_at || r.created_at || '') || 0,
+                }))
+                .sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
               const latestDecision = new Map();
               const authorLower = login.toLowerCase();
-              for (const r of reviews) {
+              for (const { review: r } of orderedReviews) {
                 const reviewer = r.user?.login || '';
                 if (!reviewer || r.user?.type === 'Bot' || botLoginRe.test(reviewer) || depMirrorRe.test(reviewer) || reviewer.toLowerCase() === authorLower) continue;
                 const st = String(r.state || '').toUpperCase();
@@ -402,7 +434,7 @@ if [ -z "$STAGED_FILES" ]; then
   exit 0
 fi
 
-FILE_COUNT="$(printf '%s\\n' "$STAGED_FILES" | wc -l | tr -d ' ')"
+FILE_COUNT="$(printf '%s\\n' "$STAGED_FILES" | wc -l | tr -d '[:space:]')"
 LINE_STATS="$(git diff --cached --numstat | awk '{if ($1 != "-" && $2 != "-") {a+=$1; d+=$2}} END {print a+d+0}')"
 
 # 1. Diff budget guard (prevents giant unreviewable AI dump commits)
@@ -418,15 +450,15 @@ fi
 
 # 2. Anti-Theater check (strict POSIX awk + ERE): track unified diff header state so file headers ('+++ b/...')
 # are skipped while added hunk lines beginning with '+' or '++ ' are preserved verbatim.
-ADDED_LINES="$(git diff --cached -U0 | awk 'BEGIN{hdr=1} /^diff --git /{hdr=1; next} /^@@ /{hdr=0; next} hdr{next} /^\\+/{print substr($0,2)}' || true)"
+ADDED_LINES="$(git diff --cached -U0 | awk 'BEGIN{hdr=1} /^diff --git /{hdr=1; next} /^@@ /{hdr=0; next} hdr{next} /^\\+/{print substr($0,2)}' | tr -d '\\r' || true)"
 if printf '%s\\n' "$ADDED_LINES" | grep -Eq '((^|[^[:alnum:]_])(it|test|describe)\\.(skip|only)\\(|@pytest\\.mark\\.skip|eslint-disable(-next-line|-line)?([[:space:]]|$|[^[:alnum:]_-])|#[[:space:]]*noqa(:|[[:space:]]*$))'; then
   echo "[PRBurn] BLOCKED: Detected test-skip or lint-disable added in staged diff." >&2
   echo "[PRBurn] Fix the failing test or lint rule instead of silencing the check." >&2
   exit 1
 fi
 
-# 3. Secret & credential egress guard (strict POSIX ERE; matches hyphenated sk-proj- / sk-ant- keys)
-if printf '%s\\n' "$ADDED_LINES" | grep -Eq '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY-----)'; then
+# 3. Secret & credential egress guard (strict POSIX ERE; matches hyphenated sk-proj- / sk-ant- keys and RSA/EC/OPENSSH/PKCS#8 private keys)
+if printf '%s\\n' "$ADDED_LINES" | grep -Eq '(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN ((RSA|EC|OPENSSH) )?PRIVATE KEY-----)'; then
   echo "[PRBurn] BLOCKED: Potential secret or private key detected in staged diff." >&2
   exit 1
 fi
@@ -441,15 +473,29 @@ echo "[PRBurn] Pre-commit gate passed ($FILE_COUNT files, $LINE_STATS changed li
 `;
 }
 
+function parseSlopIndex(raw) {
+  if (raw === null || raw === undefined || typeof raw === 'boolean') return null;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+function safeAssumptionNum(val, fallback) {
+  if (val === null || val === undefined || typeof val === 'boolean') return fallback;
+  if (typeof val === 'string' && val.trim() === '') return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 /**
  * Generates a shields-style forensic SVG badge with strict XML escaping and zero script/event payloads.
  */
 export function generateSvgBadge(report, options = {}) {
   const repo = sanitizeRepoLabel(report?.repo || options.repo || 'owner/repo');
-  const displayRepo = truncateBadgeRepo(repo, 36);
+  const displayRepo = truncateBadgeRepo(repo, 22);
   const rawSlop = report?.burn?.slop_index ?? options.slop;
-  const hasSlop = rawSlop !== null && rawSlop !== undefined && Number.isFinite(Number(rawSlop));
-  const slop = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(rawSlop)))) : null;
+  const slop = parseSlopIndex(rawSlop);
   const burnUsd = Math.max(0, Math.round(Number(report?.burn?.total_monthly_burn_usd ?? options.burn) || 0));
 
   let statusColor = '#4C525C';
@@ -472,11 +518,11 @@ export function generateSvgBadge(report, options = {}) {
     }
   }
 
-  const leftLabel = `PRBurn · ${displayRepo}`;
+  const leftLabel = `PRBurn (self-reported) · ${displayRepo}`;
   const fullLeftLabel = `PRBurn (self-reported) · ${repo}`;
   const rightLabel =
     slop !== null
-      ? `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burnUsd)}/mo`
+      ? `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burnUsd)}/mo est.`
       : 'Slop N/A · Unscored';
 
   const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
@@ -514,10 +560,10 @@ export function generateMarkdownReport(report, options = {}) {
   const forensics = report?.forensics || {};
   const burn = report?.burn || {};
 
-  const hasSlop = burn.slop_index !== null && burn.slop_index !== undefined && Number.isFinite(Number(burn.slop_index));
-  const slopNum = hasSlop ? Math.min(100, Math.max(0, Math.round(Number(burn.slop_index)))) : null;
+  const slopNum = parseSlopIndex(burn.slop_index);
+  const hasSlop = slopNum !== null;
   const slopDisplay = hasSlop ? `**${slopNum}/100**` : '**N/A**';
-  const grade = sanitizeMarkdownInline(burn.grade || 'N/A', 12, 'N/A');
+  const grade = hasSlop ? sanitizeMarkdownInline(burn.grade || 'N/A', 12, 'N/A') : 'N/A';
   const verdict = sanitizeMarkdownInline(burn.verdict || '', 60, '');
 
   const observedBurn = formatUsdFull(burn.observed_sample_burn_usd || 0);
@@ -527,9 +573,19 @@ export function generateMarkdownReport(report, options = {}) {
     ? Number(sample.raw_window_days ?? sample.sample_window_days)
     : 30;
   const scaleFactor = Number.isFinite(Number(burn.monthly_scale_factor)) ? Number(burn.monthly_scale_factor) : 1;
-  const windowNote = burn.window_capped
-    ? `capped ${scaleFactor.toFixed(1)}× from ${rawDays}d window (<7d floor; directional)`
+  const windowCapped = Boolean(burn.window_capped) || (rawDays > 0 && rawDays < MIN_EXTRAPOLATION_WINDOW_DAYS);
+  const windowNote = windowCapped
+    ? `capped ${scaleFactor.toFixed(1)}× from ${rawDays}d window (<${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor; directional estimate)`
     : `${scaleFactor.toFixed(2)}× from ${rawDays}d window`;
+  const a = burn.assumptions && typeof burn.assumptions === 'object'
+    ? { ...DEFAULT_COST_ASSUMPTIONS, ...burn.assumptions }
+    : DEFAULT_COST_ASSUMPTIONS;
+  const ciCostStr = safeAssumptionNum(a.ciCostPerMinUsd, DEFAULT_COST_ASSUMPTIONS.ciCostPerMinUsd).toFixed(3);
+  const ciMinStr = String(Math.round(safeAssumptionNum(a.ciMinutesPerRun, DEFAULT_COST_ASSUMPTIONS.ciMinutesPerRun)));
+  const ciRunsStr = String(safeAssumptionNum(a.ciRunsPerPr, DEFAULT_COST_ASSUMPTIONS.ciRunsPerPr));
+  const revHrStr = String(Math.round(safeAssumptionNum(a.reviewerHourlyUsd, DEFAULT_COST_ASSUMPTIONS.reviewerHourlyUsd)));
+  const revMinStr = String(Math.round(safeAssumptionNum(a.reviewerMinutesPerPr, DEFAULT_COST_ASSUMPTIONS.reviewerMinutesPerPr)));
+  const revMultStr = String(safeAssumptionNum(a.revertMultiplier, DEFAULT_COST_ASSUMPTIONS.revertMultiplier));
 
   const baseOrigin = sanitizeOrigin(options.origin);
   const badgeRepo = sanitizeBadgeRepoSlug(report?.repo);
@@ -562,16 +618,34 @@ export function generateMarkdownReport(report, options = {}) {
       : 'N/A (0 merged diffs)';
 
   const mirrorNote = excludedMirrors > 0 ? `; ${excludedMirrors} dep/mirror bots excluded` : '';
+  const smallSample = Boolean(burn.small_sample) || (nonMirrorPrs > 0 && nonMirrorPrs < MIN_EXTRAPOLATION_SAMPLE_SIZE);
+  const extrapolationWarning =
+    typeof burn.extrapolation_warning === 'string' && burn.extrapolation_warning
+      ? sanitizeMarkdownInline(burn.extrapolation_warning, 240, '')
+      : smallSample || windowCapped
+        ? `Low-confidence estimate: sample has n=${nonMirrorPrs} non-mirror PRs over ${rawDays}d (<${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs or <${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor). Monthly/annual extrapolation is directional only — rely on observed sample waste (${observedBurn}).`
+        : '';
+
+  const sc = report?.scan_completeness && typeof report.scan_completeness === 'object' ? report.scan_completeness : null;
+  const partialLine =
+    sc && (sc.partial || sc.incomplete)
+      ? `> **Partial / Incomplete Scan:** Detailed diffs/reviews fetched for ${Math.max(0, Math.round(Number(sc.fetched_detail_prs) || 0))}/${Math.max(0, Math.round(Number(sc.requested_detail_prs) || 0))} PRs (${Math.max(0, Math.round(Number(sc.failed_detail_prs) || 0))} failed, ${Math.max(0, Math.round(Number(sc.skipped_detail_prs) || 0))} skipped${Number(sc.truncated_pagination_prs) > 0 ? `, ${Math.round(Number(sc.truncated_pagination_prs))} pagination-truncated` : ''}).`
+      : '';
 
   const lines = [
-    `## PRBurn Forensic Audit — \`${repo}\``,
+    `## PRBurn Forensic Audit — \`${repo}\` (self-reported)`,
     '',
-    `![PRBurn ${repo}](${badgeUrl})`,
+    `![PRBurn ${repo} (self-reported)](${badgeUrl})`,
+    '',
+    '> **Self-reported client-side estimate** — computed locally from pull request metadata; not server-attested.',
+    ...(partialLine ? ['', partialLine] : []),
     '',
     `- **Slop Index:** ${slopDisplay} (Grade **${grade}**${verdict ? ` — ${verdict}` : ''})`,
-    `- **Observed Sample Waste (unscaled):** **${observedBurn}** across ${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,
-    `- **Bounded Monthly CI + Reviewer Burn:** **${monthlyBurn}/mo** (${annualBurn}/yr · ${windowNote})`,
-    `- **Sample:** ${totalFetched} closed PRs fetched (${nonMirrorPrs} analyzed${mirrorNote}, ${detailedDiffs} diffs inspected)`,
+    `- **Observed Sample Waste (unscaled estimate):** **${observedBurn}** across n=${nonMirrorPrs} non-mirror PRs (${rawDays}d created-at window)`,
+    `- **Bounded Monthly CI + Reviewer Burn (estimate):** **${monthlyBurn}/mo** (${annualBurn}/yr · ${windowNote})`,
+    `- **Estimate Assumptions:** CI $${ciCostStr}/min × ${ciMinStr} min × ${ciRunsStr} runs/PR · Reviewer $${revHrStr}/hr (${revMinStr} min/PR) · Rework multiplier ${revMultStr}× · Sample n=${nonMirrorPrs} PRs`,
+    ...(extrapolationWarning ? [`- **Extrapolation Warning:** ${extrapolationWarning}`] : []),
+    `- **Sample:** ${totalFetched} closed PRs fetched (n=${nonMirrorPrs} analyzed${mirrorNote}, ${detailedDiffs} diffs inspected)`,
     ...(hasDeepLink ? [`- **Interactive X-Ray:** [PRBurn Live X-Ray](${deepLinkUrl})`] : []),
     '',
     '| Forensic Signal | Measured Value |',

@@ -105,7 +105,7 @@ test('generatePreCommitScript outputs strict POSIX ERE anti-theater gate, preser
   assert.match(sh, /\[:alnum:\]/);
   assert.equal(/grep -Eq '[^']*\\(b|s)/.test(sh), false, 'Must not contain non-POSIX \\b or \\s in grep -Eq');
   assert.match(sh, /sk-\[A-Za-z0-9_-\]\{20,\}/);
-  assert.match(sh, /BEGIN \(RSA\|EC\|OPENSSH\|PRIVATE\) KEY/);
+  assert.match(sh, /BEGIN \(\(RSA\|EC\|OPENSSH\) \)\?PRIVATE KEY/);
 });
 
 test('generateMarkdownReport emits clean summary table, slop=na for unscored repos, and neutralizes Markdown/URL/GFM injection', () => {
@@ -145,7 +145,7 @@ test('generateMarkdownReport emits clean summary table, slop=na for unscored rep
       revert_prs: [
         {
           number: 99,
-          title: 'Revert [click](https://evil.invalid) hthttps:tps://evil.ru whttps:ww.phish.ru or a@b.com',
+          title: 'Revert [click](https://evil.invalid) hthttps:tps://evil.ru whttps:ww.phish.ru or a@example.com',
           author: 'bad`user`@evil.org',
           url: 'https://github.com/a/b)[click](javascript:alert(1))',
         },
@@ -159,7 +159,7 @@ test('generateMarkdownReport emits clean summary table, slop=na for unscored rep
   assert.equal(safeMd.includes('evil.ru'), false);
   assert.equal(safeMd.includes('www.phish.ru'), false);
   assert.equal(safeMd.includes('evil.invalid'), false);
-  assert.equal(safeMd.includes('a@b.com'), false);
+  assert.equal(safeMd.includes('a@example.com'), false);
   assert.match(safeMd, /https:\/\/prburn\.pages\.dev\/api\/badge\?repo=local%2Foffline-dataset/);
 });
 

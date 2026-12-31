@@ -176,6 +176,52 @@ export function validateBadgeQuery(requestUrl) {
 
   const roundedBurn = roundedSlop === null ? 0 : Math.round(burn);
 
+  let sampleSize = null;
+  const rawN = parsed.searchParams.get('n');
+  if (rawN !== null && rawN !== '') {
+    if (!/^\d{1,6}$/.test(rawN)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_SAMPLE_SIZE',
+        message: 'Optional query parameter "n" must be a non-negative integer up to 100000.',
+      };
+    }
+    const nVal = Number(rawN);
+    if (!Number.isInteger(nVal) || nVal < 0 || nVal > 100000) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_SAMPLE_SIZE',
+        message: 'Optional query parameter "n" must be between 0 and 100000.',
+      };
+    }
+    sampleSize = nVal;
+  }
+
+  let windowDays = null;
+  const rawDays = parsed.searchParams.get('days');
+  if (rawDays !== null && rawDays !== '') {
+    if (!STRICT_DECIMAL_RE.test(rawDays)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_WINDOW_DAYS',
+        message: 'Optional query parameter "days" must be a positive decimal up to 3650.',
+      };
+    }
+    const dVal = Number(rawDays);
+    if (!Number.isFinite(dVal) || dVal <= 0 || dVal > 3650) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_WINDOW_DAYS',
+        message: 'Optional query parameter "days" must be greater than 0 and at most 3650.',
+      };
+    }
+    windowDays = Math.round(dVal * 10) / 10;
+  }
+
   return {
     ok: true,
     repo: rawRepo,
@@ -183,18 +229,20 @@ export function validateBadgeQuery(requestUrl) {
     burn: roundedBurn,
     grade,
     color,
+    sampleSize,
+    windowDays,
     format: (parsed.searchParams.get('format') || '').toLowerCase(),
   };
 }
 
 export function renderStatelessBadgeSvg({ repo, slop, burn, grade, color }) {
-  const displayRepo = truncateBadgeRepo(repo, 36);
-  const leftLabel = `PRBurn · ${displayRepo}`;
+  const displayRepo = truncateBadgeRepo(repo, 22);
+  const leftLabel = `PRBurn (self-reported) · ${displayRepo}`;
   const fullLeftLabel = `PRBurn (self-reported) · ${repo}`;
   const rightLabel =
     slop === null || slop === undefined
       ? 'Slop N/A · Unscored'
-      : `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo`;
+      : `Slop ${slop}/100 (${grade}) · ${formatUsdCompact(burn)}/mo est.`;
 
   const leftWidth = Math.max(112, Math.round(leftLabel.length * 6.8 + 22));
   const rightWidth = Math.max(154, Math.round(rightLabel.length * 6.8 + 22));

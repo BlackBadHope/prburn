@@ -150,11 +150,12 @@ function renderAggregateTelemetry() {
       : `${totalFetched.toLocaleString('en-US')} decided PRs fetched`;
   document.getElementById('agg-abandoned').textContent = totalAbandoned.toLocaleString('en-US');
   document.getElementById('agg-thrash').textContent = totalThrash.toLocaleString('en-US');
-  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn (${scored.length} Scored ${scored.length === 1 ? 'Repo' : 'Repos'})`;
-  document.getElementById('agg-burn').textContent = `${formatUsdFull(totalBurn)} / mo`;
+  document.getElementById('agg-burn-label').textContent = `Bounded Monthly Burn Estimate (${scored.length} Scored ${scored.length === 1 ? 'Repo' : 'Repos'})`;
+  document.getElementById('agg-burn').textContent = `${formatUsdFull(totalBurn)} / mo est.`;
+  const rateBasis = `$${state.assumptions.ciCostPerMinUsd.toFixed(3)}/min · ${state.assumptions.ciMinutesPerRun}m CI · $${state.assumptions.reviewerHourlyUsd}/hr · ${state.assumptions.revertMultiplier}× rework`;
   const obsNote = cappedCount > 0
-    ? `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped 4.3× · directional)`
-    : `Observed unscaled sample waste: ${formatUsdFull(totalObserved)} across ${totalNonMirror.toLocaleString('en-US')} non-mirror PRs`;
+    ? `Estimate (n=${totalNonMirror.toLocaleString('en-US')} PRs · ${rateBasis}): observed ${formatUsdFull(totalObserved)} (${cappedCount} short-window ${cappedCount === 1 ? 'repo' : 'repos'} capped 4.3×)`
+    : `Estimate (n=${totalNonMirror.toLocaleString('en-US')} PRs · ${rateBasis}): observed unscaled waste ${formatUsdFull(totalObserved)}`;
   document.getElementById('agg-observed-note').textContent = obsNote;
 }
 
@@ -221,6 +222,9 @@ function renderLeaderboard() {
     } else {
       subParts.push(`${r.sample?.non_mirror_prs ?? r.sample?.total_prs_fetched ?? 0} PRs · ${r.sample?.raw_window_days ?? r.sample?.sample_window_days ?? 30}d`);
     }
+    if (r.scan_completeness?.partial || r.scan_completeness?.incomplete) {
+      subParts.push(`Partial scan (${r.scan_completeness.fetched_detail_prs}/${r.scan_completeness.requested_detail_prs})`);
+    }
     repoBtn.appendChild(el('span', 'repo-stars', subParts.join(' · ')));
     tdRepo.appendChild(repoBtn);
 
@@ -263,11 +267,15 @@ function renderLeaderboard() {
       tdZombie.appendChild(el('span', 'cell-sub', `n=${zombieN} · low-n`));
     }
 
-    // Col 8: Bounded Monthly Burn (+ capped note if short window)
+    // Col 8: Bounded Monthly Burn Estimate (+ sample size & low-confidence warning)
     const tdBurn = el('td', 'col-num');
-    tdBurn.appendChild(el('span', '', hasSlop ? formatUsdFull(r.burn?.total_monthly_burn_usd || 0) : 'N/A'));
-    if (hasSlop && r.burn?.window_capped) {
-      tdBurn.appendChild(el('span', 'cell-sub', `capped 4.3× · ${r.sample?.raw_window_days}d`));
+    const rowNonMirror = r.sample?.non_mirror_prs ?? r.sample?.total_prs_fetched ?? 0;
+    tdBurn.appendChild(el('span', '', hasSlop ? `${formatUsdFull(r.burn?.total_monthly_burn_usd || 0)} est.` : 'N/A'));
+    if (hasSlop) {
+      const burnHints = [`n=${rowNonMirror}`];
+      if (r.burn?.small_sample) burnHints.push('low-n warning');
+      if (r.burn?.window_capped) burnHints.push(`capped 4.3× · ${r.sample?.raw_window_days}d`);
+      tdBurn.appendChild(el('span', 'cell-sub', burnHints.join(' · ')));
     }
 
     tr.append(tdRepo, tdSlop, tdAgent, tdAbandon, tdReverts, tdThrash, tdZombie, tdBurn);
@@ -342,8 +350,22 @@ function renderXrayDetail() {
     `${rawWindowDays}d created-at window`,
   ];
   if (excludedMirrors > 0) metaParts.push(`${excludedMirrors} dep/mirror bots excluded`);
+  if (r.scan_completeness?.partial || r.scan_completeness?.incomplete) {
+    metaParts.push(`PARTIAL SCAN (${r.scan_completeness.fetched_detail_prs}/${r.scan_completeness.requested_detail_prs} details)`);
+  }
   if (r.stars > 0) metaParts.unshift(`${r.stars.toLocaleString('en-US')} stars`);
   document.getElementById('xray-meta-line').textContent = metaParts.join(' · ');
+
+  const partialWarnEl = document.getElementById('xray-partial-warning');
+  if (r.scan_completeness && (r.scan_completeness.partial || r.scan_completeness.incomplete)) {
+    partialWarnEl.textContent =
+      r.scan_completeness.warning ||
+      `Partial scan (incomplete): fetched details for ${r.scan_completeness.fetched_detail_prs}/${r.scan_completeness.requested_detail_prs} PRs (${r.scan_completeness.failed_detail_prs} failed, ${r.scan_completeness.skipped_detail_prs} skipped).`;
+    partialWarnEl.classList.remove('is-hidden');
+  } else {
+    partialWarnEl.textContent = '';
+    partialWarnEl.classList.add('is-hidden');
+  }
 
   const ghLink = document.getElementById('xray-github-link');
   if (isSafeGitHubUrl(r.html_url)) {
@@ -361,9 +383,10 @@ function renderXrayDetail() {
 
   document.getElementById('xray-slop').textContent = hasSlop ? `${burn.slop_index} / 100` : 'N/A';
   document.getElementById('xray-verdict').textContent = burn.verdict;
-  document.getElementById('xray-burn-mo').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)}/mo` : 'N/A';
+  const burnBasisShort = `$${state.assumptions.ciCostPerMinUsd.toFixed(3)}/min · ${state.assumptions.ciMinutesPerRun}m × ${state.assumptions.ciRunsPerPr} CI · $${state.assumptions.reviewerHourlyUsd}/hr · ${state.assumptions.revertMultiplier}× rework`;
+  document.getElementById('xray-burn-mo').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)}/mo est.` : 'N/A';
   document.getElementById('xray-burn-yr').textContent = hasSlop
-    ? `Observed sample: ${formatUsdFull(burn.observed_sample_burn_usd || 0)} · ${formatUsdFull(burn.annual_burn_usd)}/yr`
+    ? `Estimate (n=${nonMirrorCount} PRs · ${rawWindowDays}d): observed ${formatUsdFull(burn.observed_sample_burn_usd || 0)} · ${formatUsdFull(burn.annual_burn_usd)}/yr · ${burnBasisShort}`
     : 'Mirror-only / insufficient sample';
 
   document.getElementById('xray-agent-share').textContent = `${agent.agent_share_pct || 0}%`;
@@ -397,13 +420,23 @@ function renderXrayDetail() {
   document.getElementById('comp-zombie-meter').value = comps.zombie ?? 0;
 
   // Burn ledger
+  const burnWarnEl = document.getElementById('xray-burn-warning');
+  if (burn.extrapolation_warning) {
+    burnWarnEl.textContent = burn.extrapolation_warning;
+    burnWarnEl.classList.remove('is-hidden');
+  } else {
+    burnWarnEl.textContent = '';
+    burnWarnEl.classList.add('is-hidden');
+  }
   document.getElementById('burn-observed-ledger').textContent =
-    `${formatUsdFull(burn.observed_sample_burn_usd || 0)} (${burn.observed_rework_prs ?? 0} rework PRs)`;
+    `${formatUsdFull(burn.observed_sample_burn_usd || 0)} est. (n=${nonMirrorCount} PRs · ${burn.observed_rework_prs ?? 0} rework PRs)`;
   document.getElementById('burn-ci-abandoned').textContent = `${formatUsdFull(burn.wasted_abandoned_ci_usd_mo)} / mo`;
   document.getElementById('burn-rev-abandoned').textContent = `${formatUsdFull(burn.wasted_abandoned_review_usd_mo)} / mo`;
   document.getElementById('burn-rework-label').textContent = `Revert & Hunk-Thrash Rework (${state.assumptions.revertMultiplier}×)`;
   document.getElementById('burn-rework').textContent = `${formatUsdFull(burn.revert_thrash_cost_usd_mo)} / mo`;
-  document.getElementById('burn-total-ledger').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)} / mo` : 'N/A';
+  document.getElementById('burn-total-ledger').textContent = hasSlop ? `${formatUsdFull(burn.total_monthly_burn_usd)} / mo est.` : 'N/A';
+  document.getElementById('burn-assumptions-ledger').textContent =
+    `CI $${state.assumptions.ciCostPerMinUsd.toFixed(3)}/min × ${state.assumptions.ciMinutesPerRun}m × ${state.assumptions.ciRunsPerPr} · Rev $${state.assumptions.reviewerHourlyUsd}/hr (${state.assumptions.reviewerMinutesPerPr}m) · ${state.assumptions.revertMultiplier}× · n=${nonMirrorCount}`;
   document.getElementById('burn-velocity').textContent = burn.window_capped
     ? `${rawWindowDays}d window (<7d floor; capped ${burn.monthly_scale_factor}×)`
     : `${rawWindowDays}d window (${burn.monthly_scale_factor}× · ~${burn.monthly_prs_projected.toLocaleString('en-US')} PRs/mo)`;
@@ -500,7 +533,7 @@ function renderGuardrails() {
   const badgeSlopParam = hasSlop ? String(Math.min(100, Math.max(0, Math.round(Number(report.burn.slop_index))))) : 'na';
   const badgeBurnParam = hasSlop ? Math.max(0, Math.round(Number(report.burn?.total_monthly_burn_usd) || 0)) : 0;
   const badgeUrl = `${origin}/api/badge?repo=${encodeURIComponent(badgeRepo)}&slop=${badgeSlopParam}&burn=${badgeBurnParam}`;
-  document.getElementById('out-badge-md').textContent = `![PRBurn ${safeRepo}](${badgeUrl})`;
+  document.getElementById('out-badge-md').textContent = `![PRBurn ${safeRepo} (self-reported)](${badgeUrl})`;
 
   // Render SVG preview strictly via inert Blob URL inside <img> (zero innerHTML!)
   if (state.badgeBlobUrl) {
@@ -656,7 +689,7 @@ function buildOfflineSampleJson() {
           updated_at: iso(29),
           user: { login: 'claude-agent[bot]', type: 'Bot' },
           head: { ref: 'claude/fix-deadlock' },
-          body: 'Co-Authored-By: Claude <noreply@anthropic.com>',
+          body: 'Co-Authored-By: Claude <claude-bot@example.com>',
         },
         {
           number: 412,
@@ -746,11 +779,20 @@ async function handleLiveScan(ev) {
       report.burn.slop_index !== null && report.burn.slop_index !== undefined
         ? `Slop ${report.burn.slop_index}/100 (${report.burn.grade}), bounded ${formatUsdFull(report.burn.total_monthly_burn_usd)}/mo burn`
         : `Grade N/A (${report.burn.verdict})`;
-    showStatus(
-      'live-scan-status',
-      'ok',
-      `Live scan complete for ${report.repo}: ${liveSlopText}. Forensic X-Ray and Guardrails updated.`
-    );
+    const sc = report.scan_completeness;
+    if (sc && (sc.partial || sc.incomplete)) {
+      showStatus(
+        'live-scan-status',
+        'error',
+        `Partial live scan for ${report.repo}: ${liveSlopText}. ${sc.warning}`
+      );
+    } else {
+      showStatus(
+        'live-scan-status',
+        'ok',
+        `Live scan complete for ${report.repo}: ${liveSlopText}. Forensic X-Ray and Guardrails updated.`
+      );
+    }
 
     if (report.rate_limit && report.rate_limit.remaining !== null) {
       rateMeta.textContent = `GitHub API quota remaining in this browser: ${report.rate_limit.remaining} / ${report.rate_limit.limit}`;

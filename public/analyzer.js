@@ -1,6 +1,6 @@
 /**
  * PRBurn — Zero-Dependency ESM PR Forensics & CI Burn Engine
- * Works identically in Node.js 22+ and modern browsers (no Node builtins).
+ * Works identically in Node.js 20+ and modern browsers (no Node builtins).
  *
  * Measures:
  *   - Coding-agent & AI-attributed PR footprint (excluding dependency/mirror bots)
@@ -15,6 +15,7 @@ export const ANALYZER_VERSION = '1.1.1';
 
 export const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 export const MIN_EXTRAPOLATION_WINDOW_DAYS = 7;
+export const MIN_EXTRAPOLATION_SAMPLE_SIZE = 10;
 export const MIN_ZOMBIE_FULL_CONFIDENCE_SAMPLE = 10;
 export const MAX_WINDOW_DAYS = 3650;
 export const MAX_OFFLINE_PRS = 2000;
@@ -25,16 +26,22 @@ export const MAX_HUNK_OPS = 500000;
 export const DEP_OR_MIRROR_BOT_SOURCE =
   '^(dependabot(-preview)?\\[bot\\]|renovate\\[bot\\]|renovate-bot|copyberry\\[bot\\]|copybara(-service)?\\[bot\\]|copybara-github|mergify\\[bot\\]|kodiak\\[bot\\]|bors\\[bot\\]|release-please\\[bot\\]|changesets(-bot)?\\[bot\\]|greenkeeper\\[bot\\]|snyk-bot|pre-commit-ci\\[bot\\]|imgbot\\[bot\\]|allcontributors\\[bot\\])$';
 export const AGENT_BOT_LOGIN_SOURCE =
-  '(\\[bot\\]$|-bot$|^copilot|^devin|^claude|^codex|^cursor|^coderabbit|^sweep|^openhands|^github-actions|^allhands|^aider|^factory-droid|^junie|^qodo|^cody-agent|^opencode|^gemini|^cline|^roo|^windsurf)';
+  '^(.+\\[bot\\]|copilot|copilot-swe-agent|github-copilot|copilot-bot|devin|devin-ai-integration|devin-bot|claude|claude-bot|claude-code|claude-agent|codex|codex-bot|openai-codex|cursor|cursor-agent|cursor-bot|cursoragent|coderabbitai|coderabbit-bot|sweep-ai|sweep-bot|openhands|openhands-agent|openhands-bot|allhands-bot|all-hands-bot|github-actions|aider-bot|factory-droid|junie-bot|qodo-merge-pro|qodo-bot|cody-agent|opencode-agent|opencode-bot|gemini-code-assist|gemini-bot|cline-bot|roo-bot|windsurf-bot|swe-agent|roboclaw-bot|bors-bot)$';
 export const AGENT_BRANCH_REF_SOURCE =
   '(^|\\/|-|_)(copilot|devin|claude|codex|cursor|opencode|openhands|autofix|swe-agent|aider|cline|roo|windsurf|gemini|agent-fix)(\\/|-|_|$)';
 export const AGENT_BODY_SOURCE =
   '(co-authored-by:.*(claude|copilot|codex|gemini|cursor|devin|opencode|openhands|anthropic|openai|aider|cline|windsurf|roo)|generated\\s+(with|by)\\s+(claude|codex|copilot|cursor|devin|opencode|openhands|gemini|ai|aider|cline|roo|windsurf)|🤖\\s*generated\\s+with|claude\\s+code\\s+session|made\\s+with\\s+cursor)';
+export const AGENT_BODY_CLAUSE_SPLIT_SOURCE =
+  '(?:[\\r\\n.!?;:,\\u2014\\u2013()]+|\\s+-\\s+|\\b(?:but|however|although|though|yet|whereas|while)\\b)';
+export const AGENT_BODY_NEGATION_SOURCE =
+  "\\b(?:not|no(?!-)|never|without|neither|nor|cannot|(?:isn|wasn|aren|weren|don|doesn|didn|won|wouldn|can|couldn|shouldn|hasn|haven|hadn)['\\u2019]t)\\b";
 
 const DEP_OR_MIRROR_BOT_RE = new RegExp(DEP_OR_MIRROR_BOT_SOURCE, 'i');
 const BOT_LOGIN_RE = new RegExp(AGENT_BOT_LOGIN_SOURCE, 'i');
 const AI_REF_RE = new RegExp(AGENT_BRANCH_REF_SOURCE, 'i');
-const AI_BODY_RE = new RegExp(AGENT_BODY_SOURCE, 'i');
+const AI_BODY_GLOBAL_RE = new RegExp(AGENT_BODY_SOURCE, 'gi');
+const AI_BODY_CLAUSE_SPLIT_RE = new RegExp(AGENT_BODY_CLAUSE_SPLIT_SOURCE, 'i');
+const AI_BODY_NEGATION_RE = new RegExp(AGENT_BODY_NEGATION_SOURCE, 'i');
 const FIX_TITLE_RE = /\b(fix|hotfix|revert|rollback|ci|lint|flaky|retry|format|typecheck|build|broken|oops|followup|follow-up|patch|regression)\b/i;
 const REVERT_RE = /(^revert\b|\brevert(?:s|ed|ing)?\s+["'#\(]|\brevert\s+pr\b|\brollback\b|\bback\s*out\b)/i;
 const NOISE_FILE_RE = /(package-lock\.json$|yarn\.lock$|pnpm-lock\.yaml$|bun\.lockb?$|Cargo\.lock$|poetry\.lock$|uv\.lock$|go\.sum$|composer\.lock$|Gemfile\.lock$|\/i18n\/|\/locales?\/|translation\.json$|\.snap$)/i;
@@ -219,6 +226,29 @@ export function hunksOverlap(rA, rB, pad = 5) {
 }
 
 /**
+ * Detects explicit AI-attribution signals in PR bodies while ignoring negated disclaimers
+ * in the same clause (e.g., "this is not generated with AI", "never generated with Copilot")
+ * and preserving positive signals in a separate/contrasting clause
+ * (e.g., "Not tested on Windows, but generated with Claude Code").
+ */
+export function hasAiBodySignal(body) {
+  const text = String(body || '').slice(0, 4000);
+  if (!text) return false;
+  AI_BODY_GLOBAL_RE.lastIndex = 0;
+  let m;
+  while ((m = AI_BODY_GLOBAL_RE.exec(text)) !== null) {
+    const before = text.slice(0, m.index);
+    const clauses = before.split(AI_BODY_CLAUSE_SPLIT_RE);
+    const clausePrefix = clauses[clauses.length - 1] || '';
+    if (!AI_BODY_NEGATION_RE.test(clausePrefix)) {
+      return true;
+    }
+    if (m[0].length === 0) AI_BODY_GLOBAL_RE.lastIndex += 1;
+  }
+  return false;
+}
+
+/**
  * Classifies a PR author/metadata into:
  * - dep_or_mirror_bot (excluded from coding-agent slop)
  * - coding_agent_bot (bot account / coding agent login)
@@ -233,13 +263,13 @@ export function classifyAuthor(pr, repoName = '') {
   const body = String(safePr.body || '').slice(0, 4000);
 
   const isLegacyDepMachineAccount = /^(snyk-bot|renovate-bot|copybara-github)$/i.test(login);
-  if (DEP_OR_MIRROR_BOT_RE.test(login) && (userType === 'Bot' || login.endsWith('[bot]') || isLegacyDepMachineAccount)) {
+  if (DEP_OR_MIRROR_BOT_RE.test(login) && (userType === 'Bot' || /\[bot\]$/i.test(login) || isLegacyDepMachineAccount)) {
     return { kind: 'dep_or_mirror_bot', signal: `mirror_dep:${login}` };
   }
   if (userType === 'Bot' || BOT_LOGIN_RE.test(login)) {
     return { kind: 'coding_agent_bot', signal: `login:${login}` };
   }
-  if (AI_BODY_RE.test(body)) {
+  if (hasAiBodySignal(body)) {
     return { kind: 'ai_agent_signal', signal: 'body:ai_attribution' };
   }
 
@@ -346,7 +376,10 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
       : assumptions.windowDaysFallback;
   const effectiveWindowDays = Math.max(MIN_EXTRAPOLATION_WINDOW_DAYS, rawWindowDays);
   const windowCapped = nonMirrorPrs > 0 && rawWindowDays < MIN_EXTRAPOLATION_WINDOW_DAYS;
+  const smallSample = nonMirrorPrs > 0 && nonMirrorPrs < MIN_EXTRAPOLATION_SAMPLE_SIZE;
+  const lowConfidenceExtrapolation = windowCapped || smallSample;
   const scaleFactor = round3(30 / effectiveWindowDays);
+  const assumptionsSummary = `Estimate basis: CI $${assumptions.ciCostPerMinUsd.toFixed(3)}/min × ${assumptions.ciMinutesPerRun} min × ${assumptions.ciRunsPerPr} runs/PR, reviewer $${assumptions.reviewerHourlyUsd}/hr (${assumptions.reviewerMinutesPerPr} min/PR), ${assumptions.revertMultiplier}× rework multiplier · n=${nonMirrorPrs} PRs (${round1(rawWindowDays)}d, ${scaleFactor}× scale)`;
 
   if (nonMirrorPrs === 0 || (mirrorHeavy && nonMirrorPrs < 5)) {
     const verdict =
@@ -357,11 +390,17 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
           : 'Insufficient pull requests in sample';
     return {
       assumptions,
+      is_estimate: true,
+      sample_size_prs: nonMirrorPrs,
+      small_sample: true,
       raw_window_days: round1(rawWindowDays),
       effective_window_days: round1(effectiveWindowDays),
       sample_window_days: round1(rawWindowDays),
       window_capped: false,
       low_confidence_window: true,
+      low_confidence_extrapolation: true,
+      extrapolation_warning: `Low-confidence estimate: insufficient non-mirror PR sample (n=${nonMirrorPrs} < ${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs); monthly extrapolation suppressed.`,
+      assumptions_summary: assumptionsSummary,
       monthly_scale_factor: scaleFactor,
       monthly_prs_projected: Math.round(nonMirrorPrs * scaleFactor),
       ci_cost_per_pr_usd: round2(ciPerPr),
@@ -465,13 +504,28 @@ export function computeBurnEstimate(reportMetrics, rawAssumptions = DEFAULT_COST
     verdict = 'Managed Drift';
   }
 
+  let extrapolationWarning = null;
+  if (smallSample && windowCapped) {
+    extrapolationWarning = `Low-confidence estimate: small sample (n=${nonMirrorPrs} < ${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs) and short ${round1(rawWindowDays)}d window (<${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor, capped ${scaleFactor}×); rely on observed sample waste rather than extrapolated monthly burn.`;
+  } else if (smallSample) {
+    extrapolationWarning = `Low-confidence estimate: small sample (n=${nonMirrorPrs} < ${MIN_EXTRAPOLATION_SAMPLE_SIZE} PRs over ${round1(rawWindowDays)}d); monthly extrapolation is directional only — rely on observed sample waste.`;
+  } else if (windowCapped) {
+    extrapolationWarning = `Low-confidence estimate: short ${round1(rawWindowDays)}d window (<${MIN_EXTRAPOLATION_WINDOW_DAYS}d floor, capped ${scaleFactor}× across n=${nonMirrorPrs} PRs); monthly extrapolation is directional only.`;
+  }
+
   return {
     assumptions,
+    is_estimate: true,
+    sample_size_prs: nonMirrorPrs,
+    small_sample: smallSample,
     raw_window_days: round1(rawWindowDays),
     effective_window_days: round1(effectiveWindowDays),
     sample_window_days: round1(rawWindowDays),
     window_capped: windowCapped,
     low_confidence_window: windowCapped,
+    low_confidence_extrapolation: lowConfidenceExtrapolation,
+    extrapolation_warning: extrapolationWarning,
+    assumptions_summary: assumptionsSummary,
     monthly_scale_factor: scaleFactor,
     monthly_prs_projected: Math.round(nonMirrorPrs * scaleFactor),
     ci_cost_per_pr_usd: round2(ciPerPr),
@@ -968,6 +1022,39 @@ function sanitizePrebuiltReport(raw, assumptions) {
       : [],
   };
 
+  if (raw.scan_completeness && typeof raw.scan_completeness === 'object') {
+    const sc = raw.scan_completeness;
+    const requested = Math.max(0, Math.round(Number(sc.requested_detail_prs) || 0));
+    const fetched = Math.max(0, Math.round(Number(sc.fetched_detail_prs) || 0));
+    const failed = Math.max(0, Math.round(Number(sc.failed_detail_prs) || 0));
+    const skipped = Math.max(0, Math.round(Number(sc.skipped_detail_prs) || 0));
+    const truncated = Math.max(0, Math.round(Number(sc.truncated_pagination_prs) || 0));
+    const rateLimited = Boolean(sc.rate_limited);
+    const partial = Boolean(sc.partial || sc.incomplete) || failed > 0 || skipped > 0 || truncated > 0 || rateLimited;
+    const reasons = Array.isArray(sc.failure_reasons)
+      ? sc.failure_reasons.slice(0, 10).map((r) => sanitizeText(r, 40, '')).filter(Boolean)
+      : [];
+    clean.scan_completeness = {
+      status: partial ? 'partial' : 'complete',
+      partial,
+      incomplete: partial,
+      requested_detail_prs: requested,
+      fetched_detail_prs: fetched,
+      failed_detail_prs: failed,
+      skipped_detail_prs: skipped,
+      truncated_pagination_prs: truncated,
+      rate_limited: rateLimited,
+      failure_reasons: reasons,
+      warning: partial
+        ? sanitizeText(
+            sc.warning,
+            260,
+            `Partial scan (incomplete): fetched details for ${fetched}/${requested} PRs (${failed} failed, ${skipped} skipped).`
+          )
+        : null,
+    };
+  }
+
   clean.burn = computeBurnEstimate(clean, assumptions);
   return clean;
 }
@@ -1107,10 +1194,18 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     }
 
     if (res.status === 404) {
-      throw new Error(`Repository "${check.slug}" not found or private. Check the owner/repo spelling or supply a read-only token in memory.`);
+      const err = new Error(
+        `Repository "${check.slug}" not found or private. Check the owner/repo spelling or supply a read-only token in memory.`
+      );
+      err.code = 'HTTP_ERROR';
+      err.status = res.status;
+      throw err;
     }
     if (res.status === 401) {
-      throw new Error('GitHub rejected the token (401 Unauthorized). Clear the token or use a valid read-only PAT.');
+      const err = new Error('GitHub rejected the token (401 Unauthorized). Clear the token or use a valid read-only PAT.');
+      err.code = 'HTTP_ERROR';
+      err.status = res.status;
+      throw err;
     }
     if (res.status === 403 || res.status === 429) {
       const resetNote = rateLimit.resetUtc ? ` Resets at ${rateLimit.resetUtc.slice(11, 19)} UTC.` : '';
@@ -1118,11 +1213,15 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
         `GitHub API rate limit reached (${res.status}).${resetNote} Add a temporary read-only GitHub token in memory (5,000 req/hr) or use the Offline JSON Analyzer below.`
       );
       err.code = 'RATE_LIMIT';
+      err.status = res.status;
       err.rateLimit = { ...rateLimit };
       throw err;
     }
     if (!res.ok) {
-      throw new Error(`GitHub API returned HTTP ${res.status} for ${pathSuffix}.`);
+      const err = new Error(`GitHub API returned HTTP ${res.status} for ${pathSuffix}.`);
+      err.code = 'HTTP_ERROR';
+      err.status = res.status;
+      throw err;
     }
     return res.json();
   }
@@ -1155,32 +1254,79 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
 
   async function ghGetPaginated(basePath, maxPages = 3) {
     const combined = [];
+    let truncated = false;
+    let hitRateReserve = false;
     for (let page = 1; page <= maxPages; page++) {
-      if (page > 1 && rateLimit.remaining !== null && rateLimit.remaining <= 2) break;
+      if (page > 1 && rateLimit.remaining !== null && rateLimit.remaining <= 2) {
+        truncated = true;
+        hitRateReserve = true;
+        break;
+      }
       const sep = basePath.includes('?') ? '&' : '?';
       const batch = await ghGet(`${basePath}${sep}per_page=100&page=${page}`);
       if (!Array.isArray(batch)) break;
       combined.push(...batch);
       if (batch.length < 100) break;
+      if (page === maxPages) {
+        truncated = true;
+      }
     }
-    return combined;
+    return { items: combined, truncated, hitRateReserve };
   }
 
   const detailsMap = {};
   let completed = 0;
+  let fetchedDetailPrs = 0;
+  let failedDetailPrs = 0;
+  let skippedDetailPrs = 0;
+  let truncatedPaginationPrs = 0;
+  let rateLimited = false;
+  let rateLimitHit = false;
+  const failureReasons = new Set();
 
   await runWithPool(detailTargets, 4, async (pr) => {
-    // Stop early if rate limit is nearly exhausted so the scan still succeeds with partial detail
-    if (rateLimit.remaining !== null && rateLimit.remaining <= 2) return;
+    if (signal?.aborted) {
+      const abortErr = new Error('Scan aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    // Stop early if rate limit is nearly exhausted or already triggered so the scan still returns with an explicit partial warning
+    if (rateLimitHit || (rateLimit.remaining !== null && rateLimit.remaining <= 2)) {
+      skippedDetailPrs += 1;
+      rateLimited = true;
+      if (!rateLimitHit) failureReasons.add('RATE_LIMIT_RESERVE');
+      completed += 1;
+      onProgress(`Inspecting PR diffs & reviews (${completed}/${detailTargets.length})...`);
+      return;
+    }
     try {
-      const [files, reviews] = await Promise.all([
+      const [filesRes, reviewsRes] = await Promise.all([
         ghGetPaginated(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/files`, 3),
         ghGetPaginated(`repos/${check.owner}/${check.repo}/pulls/${pr.number}/reviews`, 3),
       ]);
-      detailsMap[pr.number] = { files, reviews };
+      detailsMap[pr.number] = { files: filesRes.items, reviews: reviewsRes.items };
+      fetchedDetailPrs += 1;
+      if (filesRes.truncated || reviewsRes.truncated) {
+        truncatedPaginationPrs += 1;
+        failureReasons.add('PAGINATION_TRUNCATED');
+        if (filesRes.hitRateReserve || reviewsRes.hitRateReserve) {
+          rateLimited = true;
+          failureReasons.add('RATE_LIMIT_RESERVE');
+        }
+      }
     } catch (e) {
+      if ((e && e.name === 'AbortError') || signal?.aborted) {
+        throw e;
+      }
+      failedDetailPrs += 1;
       if (e && e.code === 'RATE_LIMIT') {
-        return;
+        rateLimitHit = true;
+        rateLimited = true;
+        failureReasons.add(e.status === 429 ? 'HTTP_429_RATE_LIMIT' : 'HTTP_403_RATE_LIMIT');
+      } else if (e && Number.isFinite(Number(e.status))) {
+        failureReasons.add(`HTTP_${Number(e.status)}`);
+      } else {
+        failureReasons.add('NETWORK_ERROR');
       }
     } finally {
       completed += 1;
@@ -1188,10 +1334,30 @@ export async function fetchGitHubRepoForensics(repoInput, options = {}) {
     }
   });
 
+  const isPartial =
+    failedDetailPrs > 0 || skippedDetailPrs > 0 || truncatedPaginationPrs > 0 || rateLimited;
+  const reasonsList = [...failureReasons];
+  const scanCompleteness = {
+    status: isPartial ? 'partial' : 'complete',
+    partial: isPartial,
+    incomplete: isPartial,
+    requested_detail_prs: detailTargets.length,
+    fetched_detail_prs: fetchedDetailPrs,
+    failed_detail_prs: failedDetailPrs,
+    skipped_detail_prs: skippedDetailPrs,
+    truncated_pagination_prs: truncatedPaginationPrs,
+    rate_limited: rateLimited,
+    failure_reasons: reasonsList,
+    warning: isPartial
+      ? `Partial scan (incomplete): fetched details for ${fetchedDetailPrs}/${detailTargets.length} PRs (${failedDetailPrs} failed, ${skippedDetailPrs} skipped${truncatedPaginationPrs > 0 ? `, ${truncatedPaginationPrs} pagination-truncated` : ''}${reasonsList.length > 0 ? `; reasons: ${reasonsList.join(', ')}` : ''}). Hunk thrash and Zombie-Green metrics may be undercounted.`
+      : null,
+  };
+
   const report = analyzePrDataset(repoMeta, prArray, detailsMap, {
     assumptions: options.assumptions,
     sourceMode: 'live_github',
   });
   report.rate_limit = rateLimit;
+  report.scan_completeness = scanCompleteness;
   return report;
 }

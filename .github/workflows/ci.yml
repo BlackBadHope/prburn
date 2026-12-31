@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit Tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax check all JS/MJS files
+        run: npm run check
+
+      - name: Run full unit, security, and guardrail test suite
+        run: npm test
+
+  playwright-e2e:
+    name: Playwright Browser Demo-Scan & CSP E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright Chromium in isolated temp directory (keep repo zero-dep)
+        run: |
+          mkdir -p /tmp/pw-runner
+          npm --prefix /tmp/pw-runner install --no-save playwright
+          /tmp/pw-runner/node_modules/.bin/playwright install chromium --with-deps
+
+      - name: Run Playwright E2E demo-scan, console/pageerror, and strict CSP checks
+        env:
+          NODE_PATH: /tmp/pw-runner/node_modules
+        run: node tests/browser_e2e.mjs
+
+  actionlint:
+    name: Actionlint (Repo & Generated Workflows)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install actionlint 1.7.7
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz -o /tmp/actionlint.tar.gz
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          chmod +x /tmp/actionlint
+          /tmp/actionlint -version
+
+      - name: Lint repository workflows with actionlint
+        run: /tmp/actionlint -color
+
+      - name: Generate PRBurn guardrail workflow variants and lint with actionlint
+        run: |
+          mkdir -p /tmp/prburn-gen/.github/workflows
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import { generateGitHubActionYaml } from './public/guardrails.js';
+            const variants = [
+              ['high-slop', { repo: 'acme/high-slop', burn: { slop_index: 78 }, forensics: { zombie_green_pct: 80 }, thrashing_file_hotspots: [{ file: 'src/queue.ts', touches: 5 }] }],
+              ['low-slop', { repo: 'acme/clean-app', burn: { slop_index: 12 }, forensics: { zombie_green_pct: 5 }, thrashing_file_hotspots: [] }],
+              ['unscored', { repo: 'openai/codex', burn: { slop_index: null }, forensics: { zombie_green_pct: null }, thrashing_file_hotspots: [] }],
+              ['hostile-meta', { repo: 'evil/repo\nrun: bad', burn: { slop_index: 55 }, forensics: { zombie_green_pct: 40 }, thrashing_file_hotspots: [{ file: 'src/a.js\n  - run: evil', touches: 3 }] }],
+            ];
+            for (const [name, rep] of variants) {
+              fs.writeFileSync('/tmp/prburn-gen/.github/workflows/prburn-gate-' + name + '.yml', generateGitHubActionYaml(rep, { stack: 'claude-code' }), 'utf8');
+            }
+          "
+          /tmp/actionlint -color /tmp/prburn-gen/.github/workflows/*.yml
