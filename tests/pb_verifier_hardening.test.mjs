@@ -131,7 +131,7 @@ test('P1: generated pre-commit script blocks RSA, EC, OPENSSH, and generic PKCS#
 
   try {
     execFileSync('git', ['init', '-q'], { cwd: tmpDir });
-    execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: tmpDir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tmpDir });
 
     const hookPath = path.join(tmpDir, 'prburn-precommit.sh');

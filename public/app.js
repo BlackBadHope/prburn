@@ -689,7 +689,7 @@ function buildOfflineSampleJson() {
           updated_at: iso(29),
           user: { login: 'claude-agent[bot]', type: 'Bot' },
           head: { ref: 'claude/fix-deadlock' },
-          body: 'Co-Authored-By: Claude <noreply@anthropic.com>',
+          body: 'Co-Authored-By: Claude <claude-bot@example.com>',
         },
         {
           number: 412,

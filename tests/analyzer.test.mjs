@@ -108,7 +108,7 @@ test('classifyAuthor separates dep/mirror bots, coding-agent bots, AI body/branc
   assert.equal(
     classifyAuthor({
       user: { login: 'alice', type: 'User' },
-      body: 'Refactored queue.\nCo-Authored-By: Claude <noreply@anthropic.com>',
+      body: 'Refactored queue.\nCo-Authored-By: Claude <claude-bot@example.com>',
     }).kind,
     'ai_agent_signal'
   );

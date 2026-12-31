@@ -254,7 +254,7 @@ test('PB6: generated scripts/prburn-precommit.sh executes cleanly in real git fi
 
   try {
     execFileSync('git', ['init', '-q'], { cwd: tmpDir });
-    execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: tmpDir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir });
     execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tmpDir });
 
     const hookPath = path.join(tmpDir, 'prburn-precommit.sh');
