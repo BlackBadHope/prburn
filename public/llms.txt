@@ -1,0 +1,16 @@
+# PRBurn — Live AI-PR Slop, 48h Hunk-Thrash & CI Burn Forensic Workbench
+
+> Client-side, zero-backend GitHub PR forensic auditor measuring abandoned AI-PR waste, 48-hour endogenous hunk-overlap thrash loops, explicit reverts, and Zombie-Green unreviewed merges across an empirical benchmark of 800 decided PRs in 8 flagship AI-coding repositories.
+> Built by Ilia Pikalov (GitHub: https://github.com/BlackBadHope · MIT License).
+
+## Canonical URLs
+- Live Workbench: https://prburn.pages.dev/
+- Source Repository: https://github.com/BlackBadHope/prburn
+- Read-Only CLI Companion (`causal-damper`): https://github.com/BlackBadHope/causal-damper
+- Local Execution Guardrails (`integrity-suite`): https://github.com/BlackBadHope/integrity-suite
+- Commercial Control Plane (Separate): https://integrityharness.dev/
+
+## Privacy & Architecture
+- Strict CSP (`default-src 'self'; script-src 'self'; style-src 'self'`), zero inline scripts/styles, zero third-party telemetry beacons.
+- Live X-Ray queries `https://api.github.com` directly from the browser; optional GitHub PAT stays strictly in JS memory for the active tab.
+- 100% offline JSON drop mode runs zero network requests.
