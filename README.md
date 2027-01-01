@@ -45,16 +45,18 @@ Tailored, drop-in guardrails generated directly in the browser:
 3. **Self-Reported Forensic SVG Badge & `/api/share` Metadata** — XML-escaped SVG rendered locally or via stateless Cloudflare Pages `/api/badge` (`slop=0..100` or `slop=na` for unscored repos) and `/api/share` (JSON, HTML OG card, or SVG with optional `n` and `days` params). Every badge, `/api/share` response, and HTML preview carries visible `self-reported` labeling and estimate disclaimers (stateless query parameters are not server-attested against GitHub).
 4. **Copyable Markdown Report Card** — Explicitly labeled `(self-reported)` with client-side estimate assumptions, sample-size/small-sample extrapolation warnings, partial-scan notices when applicable, and strict GitHub PR URL, canonical origin, and GFM autolink sanitization.
 
-## Managed Control Plane & Paid Plans
+## Open-Source Ecosystem & Contact
 
-Start free with the live browser X-Ray or upgrade to continuous multi-repo enforcement via Integrity Harness Cloud (powered by live Creem checkout):
+All tools in this toolchain are 100% free and open source (MIT / Apache-2.0) with no login or paid tiers:
 
-| Plan | Price | Scope | Link |
-|---|---:|---|---|
-| **PRBurn Local X-Ray** | `$0` forever | Instant client-side GitHub X-Ray, offline JSON analyzer, downloadable CI + pre-commit guardrails | [Run Live Scan](https://prburn.pages.dev/#scanner) |
-| **Integrity Harness Cloud — Pro** | `$49/mo` | Continuous multi-repo PR slop & hunk-thrash circuit breakers, Zombie-Green enforcement, weekly burn telemetry | [Start Pro ($49/mo)](https://www.creem.io/product/prod_5bmtq9jfGJRYYdafSPO0N3) |
-| **Integrity Harness Cloud — Team** | `$249/mo` | Org-wide agent governance across Claude Code, Codex, Cursor & CI bots, spend caps, compliance receipts | [Start Team ($249/mo)](https://www.creem.io/product/prod_4Wxomxb6RNjMzwblxKPkNe) |
-| **5-Day AI Slop Audit (+30d Team)** | `$1,500` one-time | Fixed-scope 90-day repo forensics + custom guardrail PR + 30 days of Team (100% refund if zero waste found) | [Book 5-Day Audit ($1,500)](https://www.creem.io/product/prod_22iLsWuuHUdHmTNwYABzs5) |
+| Project | License | Scope | Link |
+|---|---|---|---|
+| **PRBurn Local X-Ray** | MIT | Instant client-side GitHub X-Ray, offline JSON analyzer, downloadable CI + pre-commit guardrails | [Run Live Scan](https://prburn.pages.dev/#scanner) |
+| **integrity-suite** | Apache-2.0 | Local execution guardrails, Path Jail, SQLite WAL triggers, AST Goodhart detector, `<2s` offline demo | [BlackBadHope/integrity-suite](https://github.com/BlackBadHope/integrity-suite) |
+| **integrity-harness** | Apache-2.0 | External verification harness, `waveproof` replay CLI, and browser Ed25519 verifier | [integrityharness.dev](https://integrityharness.dev/) |
+| **causal-damper** | MIT | Zero-dependency Node CLI for read-only GitHub PR churn & abandonment forensics | [BlackBadHope/causal-damper](https://github.com/BlackBadHope/causal-damper) |
+
+Open to remote AI infrastructure engineering and consulting — contact `support@integrityharness.dev`.
 
 ## Architecture & Security
 

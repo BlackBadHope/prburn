@@ -1,34 +1,44 @@
 {
-  "schema_version": "1.0.0",
-  "verified_at_utc": "2026-12-27T03:15:43Z",
-  "currency": "USD",
+  "schema_version": "1.1.0",
+  "verified_at_utc": "2027-01-01T04:50:00Z",
   "support_email": "support@integrityharness.dev",
-  "activation_url": "https://integrityharness.dev/activate",
   "oss_links": [
     {
+      "id": "integrity-suite-oss",
+      "label": "integrity-suite (Apache-2.0)",
+      "url": "https://github.com/BlackBadHope/integrity-suite",
+      "summary": "Local execution guardrails, Path Jail, SQLite WAL triggers, AST Goodhart detector & offline demo."
+    },
+    {
       "id": "integrity-harness-oss",
-      "label": "Integrity Harness OSS",
+      "label": "integrity-harness (Apache-2.0)",
       "url": "https://github.com/BlackBadHope/integrity-harness",
-      "summary": "Open-source guardrail policies and local verification scripts."
+      "summary": "Open-source guardrail policies and local waveproof verification CLI."
     },
     {
       "id": "causal-damper-oss",
-      "label": "Causal Damper OSS",
+      "label": "causal-damper (MIT)",
       "url": "https://github.com/BlackBadHope/causal-damper",
-      "summary": "Open-source PR churn, hunk-overlap, and revert forensic analyzer."
+      "summary": "Open-source PR churn, hunk-overlap, and revert forensic CLI."
+    },
+    {
+      "id": "zml1-oss",
+      "label": "zml1 (MIT)",
+      "url": "https://github.com/BlackBadHope/zml1",
+      "summary": "172-line pure Python 3.12+ stdlib ONNX-DAG runtime (0 MiB VRAM)."
     }
   ],
   "tiers": [
     {
       "id": "free-xray",
       "name": "PRBurn Local X-Ray",
-      "price_display": "$0",
-      "billing_period": "forever",
-      "badge": "Open & Client-Side",
+      "price_display": "Free",
+      "billing_period": "MIT License",
+      "badge": "Client-Side & Zero Login",
       "featured": false,
-      "summary": "Instant client-side GitHub X-Ray, offline PR JSON analyzer, and copy-paste GitHub Actions + pre-commit guardrails.",
+      "summary": "Instant client-side GitHub X-Ray, 100% offline PR JSON analyzer, and copy-paste GitHub Actions + pre-commit guardrails.",
       "features": [
-        "Live benchmark leaderboard across 8 flagship AI repos",
+        "Live benchmark leaderboard across 8 flagship AI repos (800 PRs)",
         "Client-side GitHub repo scanner (zero server proxy)",
         "100% offline JSON drop analyzer with zero egress",
         "Downloadable .github/workflows/prburn-gate.yml, pre-commit hook & SVG badge"
@@ -38,63 +48,57 @@
       "external": false
     },
     {
-      "id": "integrity-pro",
-      "product_id": "prod_5bmtq9jfGJRYYdafSPO0N3",
-      "name": "Integrity Harness Cloud — Pro",
-      "price_usd": 49,
-      "price_display": "$49",
-      "billing_period": "/ month",
-      "badge": "Solo & Small Teams",
-      "featured": false,
-      "summary": "Continuous multi-repo PR slop & CI burn enforcement with automated circuit breakers and weekly burn telemetry.",
-      "features": [
-        "Automated PR slop & hunk-thrash circuit breaker on every pull request",
-        "Zombie-Green unreviewed merge enforcement across branches",
-        "Continuous CI burn ledger and weekly anomaly alerts",
-        "Instant license activation via integrityharness.dev/activate"
-      ],
-      "cta_label": "Start Pro ($49/mo)",
-      "cta_url": "https://www.creem.io/product/prod_5bmtq9jfGJRYYdafSPO0N3",
-      "external": true
-    },
-    {
-      "id": "integrity-team",
-      "product_id": "prod_4Wxomxb6RNjMzwblxKPkNe",
-      "name": "Integrity Harness Cloud — Team",
-      "price_usd": 249,
-      "price_display": "$249",
-      "billing_period": "/ month",
-      "badge": "Recommended for Engineering Orgs",
+      "id": "integrity-suite",
+      "name": "integrity-suite",
+      "price_display": "Free",
+      "billing_period": "Apache-2.0",
+      "badge": "Local Guardrails",
       "featured": true,
-      "summary": "Organization-wide agent governance control plane covering Claude Code, Codex, Cursor, and CI bots across all repositories.",
+      "summary": "Zero-dependency local execution guardrails for Claude Code, Codex, Cursor, and Antigravity — 100% on your machine.",
       "features": [
-        "Org-wide repo coverage & shared CODEOWNERS anti-slop policy packs",
-        "Per-agent CI spend caps, loop killswitches, and revert root-cause logs",
-        "Audit-ready compliance receipts for human-verified production merges",
-        "Priority onboarding and custom workflow rule tuning"
+        "Append-only SQLite WAL triggers and Path Jail workspace isolation",
+        "Cross-platform file write locks (fcntl/msvcrt) against parallel collisions",
+        "AST Goodhart test-tampering detector & Zero-Echo secret protection",
+        "Self-contained <2s offline integrity demo with zero telemetry"
       ],
-      "cta_label": "Start Team ($249/mo)",
-      "cta_url": "https://www.creem.io/product/prod_4Wxomxb6RNjMzwblxKPkNe",
+      "cta_label": "View integrity-suite",
+      "cta_url": "https://github.com/BlackBadHope/integrity-suite",
       "external": true
     },
     {
-      "id": "ai-slop-audit",
-      "product_id": "prod_22iLsWuuHUdHmTNwYABzs5",
-      "name": "5-Day AI Slop Audit (+30d Team)",
-      "price_usd": 1500,
-      "price_display": "$1,500",
-      "billing_period": "one-time",
-      "badge": "100% Refund Guarantee",
+      "id": "integrity-oss-ecosystem",
+      "name": "Integrity Harness & Datasets",
+      "price_display": "Free",
+      "billing_period": "Apache-2.0 / MIT",
+      "badge": "Open Source & Data",
       "featured": false,
-      "summary": "Fixed-scope forensic teardown of your last 90 days of PRs, CI runners, and coding-agent loops — plus 30 days of Team included.",
+      "summary": "Reproducible verification CLIs, self-hosted MCP gateway, 172-line stdlib ONNX runtime, and 10-day production telemetry dataset.",
       "features": [
-        "Deep 90-day repo forensics, hunk-thrash map, and exact CI spend leakage",
-        "Custom GitHub Actions + pre-commit guardrail PR opened against your repo",
-        "Includes 30 days of Integrity Harness Cloud — Team",
-        "100% refund if zero actionable agent slop or CI waste is found"
+        "integrity-harness (waveproof replay) & open-mcp-bucket MCP gateway",
+        "causal-damper zero-dep Node CLI for GitHub PR churn forensics",
+        "agentops-10d (30,918 rows, LEAKS=0) & cloud-stateless-worker-waves Paper v5.1",
+        "Live browser Ed25519 verifier at integrityharness.dev"
       ],
-      "cta_label": "Book 5-Day Audit ($1,500)",
-      "cta_url": "https://www.creem.io/product/prod_22iLsWuuHUdHmTNwYABzs5",
+      "cta_label": "Explore integrityharness.dev",
+      "cta_url": "https://integrityharness.dev/",
+      "external": true
+    },
+    {
+      "id": "remote-consulting",
+      "name": "Remote Work & Consulting",
+      "price_display": "Direct",
+      "billing_period": "via email",
+      "badge": "Solo Systems Engineer",
+      "featured": false,
+      "summary": "Built by Ilia Pikalov (BlackBadHope). Open to remote AI infrastructure, MCP tooling, and verification engineering roles or consulting.",
+      "features": [
+        "AI coding-agent guardrails, MCP servers, and CI forensic tooling",
+        "Deterministic verification harnesses and zero-dependency tooling",
+        "100% remote collaboration directly with the author",
+        "No accounts, no paywalls, no online checkout"
+      ],
+      "cta_label": "Email support@integrityharness.dev",
+      "cta_url": "mailto:support@integrityharness.dev?subject=Remote%20AI%20Infrastructure%20%2F%20Consulting",
       "external": true
     }
   ]

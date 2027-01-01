@@ -66,20 +66,18 @@ test('public/_headers enforces strict CSP and security headers', () => {
   assert.match(headersText, /Strict-Transport-Security: max-age=63072000; includeSubDomains; preload/);
 });
 
-test('public/offers.json uses ONLY live-verified Creem checkout URLs and zero broken Agensi links', () => {
+test('public/offers.json is 100% free open source with zero Creem, Agensi, subscription, or paid checkout URLs', () => {
   const offers = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'offers.json'), 'utf8'));
   const raw = JSON.stringify(offers);
-  assert.equal(/agensi\.io/i.test(raw), false, 'Broken Agensi 404 URL must not appear in offers.json');
-  assert.ok(raw.includes('https://www.creem.io/product/prod_5bmtq9jfGJRYYdafSPO0N3'));
-  assert.ok(raw.includes('https://www.creem.io/product/prod_4Wxomxb6RNjMzwblxKPkNe'));
-  assert.ok(raw.includes('https://www.creem.io/product/prod_22iLsWuuHUdHmTNwYABzs5'));
-
-  const pro = offers.tiers.find((t) => t.product_id === 'prod_5bmtq9jfGJRYYdafSPO0N3');
-  const team = offers.tiers.find((t) => t.product_id === 'prod_4Wxomxb6RNjMzwblxKPkNe');
-  const audit = offers.tiers.find((t) => t.product_id === 'prod_22iLsWuuHUdHmTNwYABzs5');
-  assert.equal(pro.price_usd, 49);
-  assert.equal(team.price_usd, 249);
-  assert.equal(audit.price_usd, 1500);
+  assert.equal(/agensi\.io/i.test(raw), false, 'Broken Agensi URL must not appear in offers.json');
+  assert.equal(/creem\.io/i.test(raw), false, 'Retired Creem URL must not appear in offers.json');
+  assert.equal(/\/activate\b/i.test(raw), false, 'Retired /activate URL must not appear in offers.json');
+  assert.equal(/\bsubscription\b|\bsubscribe\b/i.test(raw), false, 'Subscription wording must not appear in offers.json');
+  assert.ok(Array.isArray(offers.tiers) && offers.tiers.length === 4, 'Expected 4 balanced OSS/contact cards');
+  for (const tier of offers.tiers) {
+    assert.equal(tier.price_usd, undefined, `Tier ${tier.id} must not declare a paid price_usd`);
+    assert.equal(/\$\d/.test(String(tier.price_display || '')), false, `Tier ${tier.id} must not display a dollar price`);
+  }
 });
 
 test('public/benchmarks.json contains real, schema-valid empirical PR data across >=6 flagship repos', () => {

@@ -640,17 +640,15 @@ function renderPricing(offers) {
   }
 
   const leftFoot = el('span');
-  leftFoot.appendChild(document.createTextNode('Already subscribed? '));
-  if (isSafeExternalUrl(offers.activation_url)) {
-    const actLink = el('a', '', 'Activate license key');
-    actLink.href = offers.activation_url;
-    actLink.target = '_blank';
-    actLink.rel = 'noopener noreferrer';
-    leftFoot.appendChild(actLink);
-  }
+  leftFoot.appendChild(document.createTextNode('100% free open-source tools — zero login, zero paywalls. '));
+  const ghLink = el('a', '', 'github.com/BlackBadHope');
+  ghLink.href = 'https://github.com/BlackBadHope';
+  ghLink.target = '_blank';
+  ghLink.rel = 'noopener noreferrer';
+  leftFoot.appendChild(ghLink);
 
   const rightFoot = el('span');
-  rightFoot.appendChild(document.createTextNode('Questions or enterprise scope? '));
+  rightFoot.appendChild(document.createTextNode('Open to remote AI infrastructure engineering & consulting: '));
   const mailHref = `mailto:${offers.support_email || 'support@integrityharness.dev'}`;
   if (isSafeExternalUrl(mailHref)) {
     const mailLink = el('a', '', offers.support_email || 'support@integrityharness.dev');
@@ -1067,13 +1065,13 @@ function renderPricingFallback() {
   const box = el('div', 'status-banner status-info');
   box.appendChild(
     document.createTextNode(
-      'Unable to load live plan catalog (/offers.json). Refresh to retry, or contact '
+      'Unable to load the open-source catalog (/offers.json). Refresh to retry, browse github.com/BlackBadHope, or contact '
     )
   );
   const mail = el('a', '', 'support@integrityharness.dev');
   mail.href = 'mailto:support@integrityharness.dev';
   box.appendChild(mail);
-  box.appendChild(document.createTextNode(' for Integrity Harness Cloud Pro ($49/mo), Team ($249/mo), or the 5-Day AI Slop Audit ($1,500).'));
+  box.appendChild(document.createTextNode(' for open-source questions or remote engineering inquiries.'));
   grid.appendChild(box);
 }
 
