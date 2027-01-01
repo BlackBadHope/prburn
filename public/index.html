@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#131519">
   <title>PRBurn — Live AI-PR Slop, CI Burn &amp; Agent Guardrail Auditor</title>
   <meta name="description" content="Measure real AI-PR slop, 48h hunk-overlap thrashing loops, Zombie-Green unreviewed merges, and monthly CI + reviewer burn across GitHub repositories — 100% client-side.">
   <meta property="og:title" content="PRBurn — Live AI-PR Slop, CI Burn &amp; Agent Guardrail Auditor">
@@ -17,7 +18,7 @@
   <meta name="twitter:image" content="https://prburn.pages.dev/og-card.png">
   <link rel="canonical" href="https://prburn.pages.dev/">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20270101-nixie4">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to forensic workbench</a>
@@ -34,6 +35,7 @@
         <a href="#offline">Offline Drop</a>
         <a href="#guardrails">Guardrails</a>
         <a href="#pricing">Open Source</a>
+        <a href="https://integrityharness.dev" class="nav-home-pill">&larr; Integrity Harness</a>
       </nav>
       <div class="header-meta">
         <span class="status-dot" aria-hidden="true"></span>
@@ -44,7 +46,12 @@
 
   <main id="main">
     <section id="top" class="hero-band">
-      <div class="shell hero-grid">
+      <div class="shell hero-chassis">
+        <span class="rack-screw tl" aria-hidden="true"></span>
+        <span class="rack-screw tr" aria-hidden="true"></span>
+        <span class="rack-screw bl" aria-hidden="true"></span>
+        <span class="rack-screw br" aria-hidden="true"></span>
+        <div class="hero-grid">
         <div class="hero-copy">
           <h1>Measure AI-PR slop, hunk thrashing, and CI burn — live from GitHub diffs.</h1>
           <p class="hero-lead">
@@ -80,6 +87,7 @@
           </dl>
           <p class="telemetry-foot">Every figure links directly to decided GitHub PRs. Dependency/mirror bots and lockfiles are excluded; sub-7d windows are capped at 4.3×.</p>
         </aside>
+        </div>
       </div>
     </section>
 
@@ -151,6 +159,11 @@
         </div>
 
         <article id="xray-detail" class="xray-panel" aria-live="polite">
+        <span class="rack-screw tl" aria-hidden="true"></span>
+        <span class="rack-screw tr" aria-hidden="true"></span>
+        <span class="rack-screw bl" aria-hidden="true"></span>
+        <span class="rack-screw br" aria-hidden="true"></span>
+
           <div class="xray-header">
             <div>
               <div class="xray-title-row">
