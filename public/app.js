@@ -627,8 +627,10 @@ function renderPricing(offers) {
     const cta = el('a', tier.featured ? 'btn btn-primary offer-cta' : 'btn btn-dark offer-cta', tier.cta_label);
     if (tier.external && isSafeExternalUrl(tier.cta_url)) {
       cta.href = tier.cta_url;
-      cta.target = '_blank';
-      cta.rel = 'noopener noreferrer';
+      if (tier.cta_url.startsWith('https://')) {
+        cta.target = '_blank';
+        cta.rel = 'noopener noreferrer';
+      }
     } else if (isSafeAnchorUrl(tier.cta_url)) {
       cta.href = tier.cta_url;
     } else {

@@ -77,6 +77,13 @@ test('public/offers.json is 100% free open source with zero Creem, Agensi, subsc
   for (const tier of offers.tiers) {
     assert.equal(tier.price_usd, undefined, `Tier ${tier.id} must not declare a paid price_usd`);
     assert.equal(/\$\d/.test(String(tier.price_display || '')), false, `Tier ${tier.id} must not display a dollar price`);
+    if (tier.external) {
+      assert.match(
+        tier.cta_url,
+        /^(?:https:\/\/[^\s]+|mailto:[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})$/,
+        `Tier ${tier.id} external cta_url must pass app.js isSafeExternalUrl()`
+      );
+    }
   }
 });
 

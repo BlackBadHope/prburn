@@ -98,7 +98,7 @@
         "No accounts, no paywalls, no online checkout"
       ],
       "cta_label": "Email support@integrityharness.dev",
-      "cta_url": "mailto:support@integrityharness.dev?subject=Remote%20AI%20Infrastructure%20%2F%20Consulting",
+      "cta_url": "mailto:support@integrityharness.dev",
       "external": true
     }
   ]
